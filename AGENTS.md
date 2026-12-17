@@ -13,6 +13,11 @@
 * Do not hallucinate APIs.
 * Verify code compiles.
 
+## Testing
+
+* For each task, run only the focused test cases relevant to its changes and perform the required compile verification.
+* Run the full project test suite only when the user explicitly requests it. This applies whether tasks run individually or concurrently.
+
 ## Naming Rules
 
 * Name variables and properties from general → specific.
