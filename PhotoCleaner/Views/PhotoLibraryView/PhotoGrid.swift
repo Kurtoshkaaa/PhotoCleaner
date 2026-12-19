@@ -7,11 +7,15 @@ struct PhotoGrid: View {
      */
 
     let photos: [PhotoItem]
+    var sections: [MediaSection] = []
     var isSelecting = false
     var isReview = false
     @Binding var idsSelected: Set<String>
 
     @EnvironmentObject private var library: PhotosLibraryViewModel
+    @Environment(\.cleanerTheme) private var theme
+    @Namespace private var namespace
+    @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @State private var photoPreview: PhotoItem?
     @State private var isDraggingSelection: Bool?
 
@@ -38,38 +42,70 @@ struct PhotoGrid: View {
             let columns = Array(repeating: GridItem(.fixed(cell), spacing: spacing), count: columnsCount)
 
             ScrollView {
-                LazyVGrid(columns: columns, spacing: spacing) {
-                    ForEach(photos) { photo in
-                        Button {
-                            select(photo)
-                        } label: {
-                            PhotoImage(photo: photo, style: columnsCount == 1 ? .card : .thumbnail)
-                                .frame(width: cell, height: cell)
-                                .overlay {
-                                    if idsSelected.contains(photo.id) {
-                                        Color.black.opacity(0.28)
-                                    }
-                                }
-                                .clipShape(.rect(cornerRadius: columnsCount == 1 ? 26 : 15))
-                                .contentShape(.rect(cornerRadius: columnsCount == 1 ? 26 : 15))
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    ForEach(sections.isEmpty ? [MediaSection(id: "all", title: "", items: photos)] : sections) { section in
+                        if !section.title.isEmpty {
+                            Text(section.title)
+                                .font(.headline)
+                                .accessibilityAddTraits(.isHeader)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Photo from \(photo.dateTitle)")
-                        .accessibilityValue(getStatus(for: photo))
-                        .accessibilityAddTraits(idsSelected.contains(photo.id) ? .isSelected : [])
-                        .overlay(alignment: .topTrailing) {
-                            badge(for: photo)
-                        }
+                        grid(section.items, columns: columns, cell: cell)
                     }
                 }
-                .simultaneousGesture(selectionGesture(cell: cell), isEnabled: isSelecting)
                 .padding(.bottom, 12)
             }
             .scrollIndicators(.hidden)
         }
         .fullScreenCover(item: $photoPreview) { photo in
-            PhotoPreview(photo: photo)
+            if isMotionReduced {
+                PhotoPreview(photo: photo)
+            } else {
+                PhotoPreview(photo: photo)
+                    .navigationTransition(.zoom(sourceID: photo.id, in: namespace))
+            }
         }
+    }
+
+    @ViewBuilder
+    private func grid(_ items: [PhotoItem], columns: [GridItem], cell: CGFloat) -> some View {
+        LazyVGrid(columns: columns, spacing: spacing) {
+            ForEach(items) { photo in
+                Button {
+                    select(photo)
+                } label: {
+                    PhotoImage(photo: photo, style: columnsCount == 1 ? .card : .thumbnail)
+                        .frame(width: cell, height: cell)
+                        .overlay {
+                            if idsSelected.contains(photo.id) {
+                                Color.black.opacity(0.28)
+                            }
+                        }
+                        .clipShape(.rect(cornerRadius: columnsCount == 1 ? 26 : 15))
+                        .contentShape(.rect(cornerRadius: columnsCount == 1 ? 26 : 15))
+                }
+                .buttonStyle(.plain)
+                .matchedTransitionSource(id: photo.id, in: namespace)
+                .accessibilityLabel("\(photo.isVideo ? "Video" : "Photo") from \(photo.dateTitle)")
+                .overlay(alignment: .bottomLeading) {
+                    HStack(spacing: 4) {
+                        if photo.isFavorite { Image(systemName: "heart.fill") }
+                        if photo.isLive { Image(systemName: "livephoto") }
+                        if photo.isVideo { Label(photo.durationTitle, systemImage: "play.fill") }
+                    }
+                    .font(.caption2.bold())
+                    .foregroundStyle(.white)
+                    .shadow(radius: 2)
+                    .padding(8)
+                    .allowsHitTesting(false)
+                }
+                .accessibilityValue(getStatus(for: photo))
+                .accessibilityAddTraits(idsSelected.contains(photo.id) ? .isSelected : [])
+                .overlay(alignment: .topTrailing) {
+                    badge(for: photo)
+                }
+            }
+        }
+        .simultaneousGesture(selectionGesture(items, cell: cell), isEnabled: isSelecting)
     }
 
     @ViewBuilder
@@ -90,7 +126,7 @@ struct PhotoGrid: View {
                 if isSelecting {
                     Image(systemName: idsSelected.contains(photo.id) ? "checkmark.circle.fill" : "circle")
                         .font(.title2.bold())
-                        .foregroundStyle(.white, PhotoCleanerStyle.violet)
+                        .foregroundStyle(.white, theme.color)
                 } else if library.session.idsMarked.contains(photo.id) {
                     Image(systemName: "trash.fill")
                         .padding(6)
@@ -98,7 +134,7 @@ struct PhotoGrid: View {
                 } else if library.session.idsKept.contains(photo.id) {
                     Image(systemName: "checkmark")
                         .padding(6)
-                        .background(PhotoCleanerStyle.violet, in: .circle)
+                        .background(theme.color, in: .circle)
                 }
             }
             .font(.caption.bold())
@@ -127,7 +163,7 @@ struct PhotoGrid: View {
         }
     }
 
-    private func selectionGesture(cell: CGFloat) -> some Gesture {
+    private func selectionGesture(_ items: [PhotoItem], cell: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 12)
             .onChanged { value in
                 if isDraggingSelection == nil {
@@ -138,15 +174,15 @@ struct PhotoGrid: View {
                     isDraggingSelection == true
                 else { return }
 
-                select(at: value.startLocation, cell: cell)
-                select(at: value.location, cell: cell)
+                select(at: value.startLocation, items: items, cell: cell)
+                select(at: value.location, items: items, cell: cell)
             }
             .onEnded { _ in
                 isDraggingSelection = nil
             }
     }
 
-    private func select(at location: CGPoint, cell: CGFloat) {
+    private func select(at location: CGPoint, items: [PhotoItem], cell: CGFloat) {
         guard
             location.x >= 0,
             location.y >= 0
@@ -159,10 +195,10 @@ struct PhotoGrid: View {
 
         guard
             column < columnsCount,
-            photos.indices.contains(index)
+            items.indices.contains(index)
         else { return }
 
-        idsSelected.insert(photos[index].id)
+        idsSelected.insert(items[index].id)
     }
 
     private func getStatus(for photo: PhotoItem) -> LocalizedStringKey {

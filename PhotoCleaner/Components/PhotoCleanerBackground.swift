@@ -17,6 +17,12 @@ enum PhotoCleanerStyle {
 struct PhotoCleanerBackground: View {
 
     /*
+     MARK: - Properties
+     */
+
+    @Environment(\.cleanerTheme) private var theme
+
+    /*
      MARK: - Body
      */
 
@@ -28,7 +34,7 @@ struct PhotoCleanerBackground: View {
                 .opacity(0.10)
 
             RadialGradient(
-                colors: [PhotoCleanerStyle.violet.opacity(0.33), .clear],
+                colors: [theme.color.opacity(0.33), .clear],
                 center: .topLeading,
                 startRadius: 0,
                 endRadius: 480

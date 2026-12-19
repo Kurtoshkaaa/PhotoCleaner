@@ -9,8 +9,28 @@ struct PhotosLibraryView: View {
     @EnvironmentObject private var library: PhotosLibraryViewModel
     @EnvironmentObject private var navigation: RootViewModel
 
+    private enum Grouping: String, CaseIterable {
+        case all = "All items"
+        case months = "Months"
+        case years = "Years"
+        case videos = "Videos"
+    }
+
+    @State private var grouping = Grouping.all
     @State private var isSelecting = false
     @State private var idsSelected = Set<String>()
+
+    private var sections: [MediaSection] {
+        switch grouping {
+        case .months: library.catalog.months
+        case .years: library.catalog.years
+        default: []
+        }
+    }
+
+    private var items: [PhotoItem] {
+        grouping == .videos ? library.catalog.collections[.videos, default: []] : library.photos
+    }
 
     /*
      MARK: - Body
@@ -25,12 +45,19 @@ struct PhotosLibraryView: View {
                     if isSelecting {
                         Text("\(idsSelected.count) selected")
                     } else {
-                        Text("^[\(library.photos.count) photo](inflect: true)")
+                        Picker("Show", selection: $grouping) {
+                            ForEach(Grouping.allCases, id: \.self) { option in
+                                Text(option.rawValue).tag(option)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        Text(items.count, format: .number)
                     }
 
                     Spacer()
 
                     Button(isSelecting ? "Cancel" : "Select", action: toggleSelection)
+                        .disabled(items.isEmpty && !isSelecting)
                         .foregroundStyle(.white)
                         .photoControlStyle()
                         .controlSize(.large)
@@ -43,7 +70,12 @@ struct PhotosLibraryView: View {
                 /*
                  */
 
-                PhotoGrid(photos: library.photos, isSelecting: isSelecting, idsSelected: $idsSelected)
+                if items.isEmpty {
+                    ContentUnavailableView("No videos yet", systemImage: "video")
+                } else {
+                    PhotoGrid(photos: items, sections: sections, isSelecting: isSelecting, idsSelected: $idsSelected)
+                        .id(grouping)
+                }
                 if isSelecting {
                     SelectionBar
                 }
@@ -58,11 +90,20 @@ struct PhotosLibraryView: View {
 
     @ViewBuilder
     private var SelectionBar: some View {
+        let protected = idsSelected.filter { id in
+            library.catalog.byID[id].map(library.isProtected) ?? false
+        }
+        if !protected.isEmpty {
+            Label("Protected favorites will stay in your library.", systemImage: "heart.fill")
+                .font(.footnote)
+        }
+
         PhotoDecisionBar {
             Button("Trash", systemImage: "trash.fill") {
                 reviewSelection(.trash)
             }
             .buttonStyle(PhotoActionStyle(isDestructive: true))
+            .disabled(protected.count == idsSelected.count)
 
             Button("Keep", systemImage: "checkmark") {
                 reviewSelection(.keep)

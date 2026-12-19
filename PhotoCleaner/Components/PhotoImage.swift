@@ -90,7 +90,7 @@ struct PhotoImage: View {
         let options = PHImageRequestOptions()
         options.deliveryMode = .highQualityFormat
         options.resizeMode = .fast
-        options.isNetworkAccessAllowed = true
+        options.isNetworkAccessAllowed = style != .thumbnail
         let dimension: CGFloat = switch style {
         case .thumbnail: 400
         case .card: 1600

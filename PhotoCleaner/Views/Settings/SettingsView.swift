@@ -16,6 +16,12 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
 
+    @EnvironmentObject private var library: PhotosLibraryViewModel
+    @AppStorage("cleanerTheme") private var theme = CleanerTheme.purple
+    @State private var icon = UIApplication.shared.alternateIconName ?? CleanerTheme.purple.rawValue
+    @State private var messageIcon: String?
+    @State private var isChangingIcon = false
+
     @StateObject
     private var viewModel = SettingsViewModel()
     
@@ -47,6 +53,46 @@ struct SettingsView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.bottom, 14)
                         }
+                        SettingsDivider()
+
+                        Menu {
+                            Picker("Theme", selection: $theme) {
+                                ForEach(CleanerTheme.allCases) { option in
+                                    Label(option.rawValue, systemImage: "circle.fill")
+                                        .tint(option.color)
+                                        .tag(option)
+                                }
+                            }
+                        } label: {
+                            SettingsRowContent(icon: .system("paintpalette.fill"), title: "Theme", trailingTitle: theme.rawValue, showsChevron: true)
+                        }
+
+                        if UIApplication.shared.supportsAlternateIcons {
+                            SettingsDivider()
+                            Menu {
+                                ForEach(CleanerTheme.allCases) { option in
+                                    Button(option.rawValue, systemImage: icon == option.rawValue ? "checkmark" : "app") {
+                                        changeIcon(option)
+                                    }
+                                }
+                            } label: {
+                                SettingsRowContent(icon: .system("app.fill"), title: "App icon", trailingTitle: icon, showsChevron: true)
+                            }
+                            .disabled(isChangingIcon)
+                        }
+                    }
+
+                    SettingsGlassGroup {
+                        SettingsToggleRow(
+                            icon: .system("heart.fill"),
+                            title: "Protect favorites",
+                            isOn: $library.isProtectingFavorites
+                        )
+                        Text("Skip favorites in Swipe and keep them out of Review.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.bottom, 14)
                     }
 
                     SettingsGlassGroup {
@@ -134,8 +180,38 @@ struct SettingsView: View {
                     Button("Done", action: { dismiss() })
                 }
             }
+            .alert("Couldn’t change the icon", isPresented: Binding(
+                get: { messageIcon != nil },
+                set: { if !$0 { messageIcon = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(messageIcon ?? "")
+            }
             .onChange(of: scenePhase, initial: true) {
                 viewModel.setupPhotoAccessTitle()
+            }
+        }
+    }
+
+    /*
+     MARK: - Actions
+     */
+
+    private func changeIcon(_ choice: CleanerTheme) {
+        guard
+            !isChangingIcon,
+            icon != choice.rawValue
+        else { return }
+
+        isChangingIcon = true
+        Task {
+            defer { isChangingIcon = false }
+            do {
+                try await UIApplication.shared.setAlternateIconName(choice == .purple ? nil : choice.rawValue)
+                icon = choice.rawValue
+            } catch {
+                messageIcon = error.localizedDescription
             }
         }
     }
@@ -200,6 +276,7 @@ private struct SettingsToggleRow: View {
     var icon: SettingsRowIcon
     var title: String
     
+    @Environment(\.cleanerTheme) private var theme
     @Binding
     var isOn: Bool
     
@@ -213,7 +290,7 @@ private struct SettingsToggleRow: View {
             
             Toggle(title, isOn: $isOn)
                 .font(.body)
-                .tint(PhotoCleanerStyle.violet)
+                .tint(theme.color)
         }
         .padding(.vertical, 14)
         .contentShape(Rectangle())
@@ -312,4 +389,5 @@ private enum SettingsRowIcon {
 
 #Preview {
     SettingsView()
+        .environmentObject(PhotosLibraryViewModel())
 }

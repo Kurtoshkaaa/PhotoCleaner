@@ -16,6 +16,7 @@ struct PhotoGlassPreferences: ViewModifier {
      */
 
     static let key = "photoCleanerGlassEnabled"
+    @AppStorage("cleanerTheme") private var theme = CleanerTheme.purple
     @AppStorage(Self.key) private var isEnabled = true
     @Environment(\.accessibilityReduceTransparency) private var isTransparencyReduced
 
@@ -24,7 +25,9 @@ struct PhotoGlassPreferences: ViewModifier {
      */
 
     func body(content: Content) -> some View {
-        content.environment(\.isPhotoGlassEnabled, isEnabled && !isTransparencyReduced)
+        content
+            .environment(\.isPhotoGlassEnabled, isEnabled && !isTransparencyReduced)
+            .environment(\.cleanerTheme, theme)
     }
 }
 

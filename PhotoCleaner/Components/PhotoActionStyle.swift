@@ -7,11 +7,12 @@ struct PhotoActionStyle: ButtonStyle {
      */
 
     var isDestructive = false
+    @Environment(\.cleanerTheme) private var theme
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
 
     private var tint: Color {
-        isDestructive ? PhotoCleanerStyle.coral : PhotoCleanerStyle.violet
+        isDestructive ? PhotoCleanerStyle.coral : theme.color
     }
 
     /*

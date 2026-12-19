@@ -11,7 +11,8 @@ struct ReviewView: View {
     @EnvironmentObject private var navigation: RootViewModel
     @AppStorage("photoCleanerAskBeforeDeletingMarkedPhotos") private var shouldConfirmDelete = true
     @State private var isConfirmationPresented = false
-    @State private var countDeleted = 0
+    @State private var result: CleanupResult?
+    @State private var idsPending = Set<String>()
 
     private var countMarked: Int {
         library.session.idsMarked.count
@@ -23,11 +24,13 @@ struct ReviewView: View {
 
     var body: some View {
         PhotoPage(title: "Review trash") {
-            if countMarked == 0 {
+            if let result {
+                CleanupSummary(result: result)
+            } else if countMarked == 0 {
                 EmptyTrash
             } else {
                 HStack {
-                    Text("^[\(countMarked) photo](inflect: true)")
+                    Text("\(countMarked) · \(library.volumeMarked.title)")
                         .foregroundStyle(.secondary)
 
                     Spacer()
@@ -47,22 +50,15 @@ struct ReviewView: View {
                 DeleteBar
             }
         }
-        .onDisappear { countDeleted = 0 }
-        .alert("Could not delete photos", isPresented: Binding(
-            get: { library.messageError != nil },
-            set: { if !$0 { library.messageError = nil } }
-        )) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(library.messageError ?? "")
-        }
+        .onDisappear { result = nil }
+        .sensoryFeedback(.success, trigger: result?.count) { _, count in count != nil }
     }
 
     @ViewBuilder
     private var DeleteBar: some View {
         VStack(spacing: 14) {
             if !sizeText.isAccessibilitySize {
-                Text("Tap a photo to preview it or \(Image(systemName: "arrow.uturn.backward")) to keep it.")
+                Text("Tap an item to preview it or \(Image(systemName: "arrow.uturn.backward")) to keep it.")
                     .font(.subheadline)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
@@ -73,7 +69,7 @@ struct ReviewView: View {
                     ProgressView()
                         .tint(.white)
                 } else {
-                    Label("Delete ^[\(countMarked) photo](inflect: true)", systemImage: "trash.fill")
+                    Label("Delete ^[\(countMarked) item](inflect: true)", systemImage: "trash.fill")
                         .labelStyle(PhotoDecisionLabelStyle())
                 }
             }
@@ -95,22 +91,17 @@ struct ReviewView: View {
     @ViewBuilder
     private var EmptyTrash: some View {
         ContentUnavailableView {
-            Label {
-                if countDeleted == 0 {
-                    Text("Trash is empty")
-                } else {
-                    Text("^[\(countDeleted) photo](inflect: true) deleted")
-                }
-            } icon: {
-                Image(systemName: countDeleted == 0 ? "trash" : "checkmark.circle.fill")
-                    .foregroundStyle(PhotoCleanerStyle.lavender)
+            VStack(spacing: 12) {
+                Image(.onboardingImageStep3)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: 180)
+                    .accessibilityHidden(true)
+                Text("Trash is empty")
+                    .font(.title2.bold())
             }
         } description: {
-            if countDeleted == 0 {
-                Text("Swipe left to collect photos here. You can check them before deleting.")
-            } else {
-                Text("You can recover them from Recently Deleted in Photos.")
-            }
+            Text("Swipe left to collect items here. You can check them before deleting.")
         } actions: {
             Button("Back to swipe", systemImage: "rectangle.stack", action: navigation.showSwipe)
                 .photoControlStyle()
@@ -127,6 +118,7 @@ struct ReviewView: View {
     }
 
     private func requestDeletion() {
+        idsPending = library.session.idsMarked
         if shouldConfirmDelete {
             isConfirmationPresented = true
         } else {
@@ -136,7 +128,7 @@ struct ReviewView: View {
 
     private func deletePhotos() {
         Task {
-            countDeleted = await library.deleteMarkedPhotos()
+            result = await library.deleteMarkedPhotos(ids: idsPending)
         }
     }
 }

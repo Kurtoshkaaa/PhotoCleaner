@@ -1,0 +1,103 @@
+import SwiftUI
+
+struct ActivityView: View {
+
+    /*
+     MARK: - Properties
+     */
+
+    let progress: ReviewActivity
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.cleanerTheme) private var theme
+    @State private var month = Date.now
+
+    private let calendar = Calendar.current
+
+    /*
+     MARK: - Body
+     */
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    let lastWeek = (0..<7).reduce(0) {
+                        $0 + progress.count(on: calendar.date(byAdding: .day, value: -$1, to: .now) ?? .now)
+                    }
+                    Text("\(lastWeek) reviewed in 7 days")
+                        .font(.title2.bold())
+                    Label("\(progress.streak) day streak", systemImage: "flame.fill")
+                        .foregroundStyle(.orange)
+                    CalendarGrid
+                    Text("Achievements").font(.title2.bold())
+                    achievement("First steps", goal: 1, count: progress.total)
+                    achievement("Daily 20", goal: 20, count: progress.today)
+                    achievement("Three in a row", goal: 3, count: progress.streak)
+                    achievement("Century", goal: 100, count: progress.total)
+                }
+                .padding(20)
+            }
+            .background { PhotoCleanerBackground() }
+            .navigationTitle("Activity")
+            .toolbar { Button("Done") { dismiss() } }
+        }
+    }
+
+    @ViewBuilder
+    private var CalendarGrid: some View {
+        if
+            let start = calendar.dateInterval(of: .month, for: month)?.start,
+            let days = calendar.range(of: .day, in: .month, for: start)
+        {
+            let offset = (calendar.component(.weekday, from: start) - calendar.firstWeekday + 7) % 7
+            VStack {
+                HStack {
+                    Button("Previous month", systemImage: "chevron.left") { changeMonth(-1) }
+                    Spacer()
+                    Text(start, format: .dateTime.month(.wide).year()).bold()
+                    Spacer()
+                    Button("Next month", systemImage: "chevron.right") { changeMonth(1) }
+                        .disabled(calendar.isDate(month, equalTo: .now, toGranularity: .month))
+                }
+                .labelStyle(.iconOnly)
+                .photoControlStyle()
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 7)) {
+                    ForEach(0..<7, id: \.self) { index in
+                        Text(calendar.veryShortStandaloneWeekdaySymbols[(calendar.firstWeekday + index - 1) % 7])
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    ForEach(0..<offset, id: \.self) { _ in Color.clear }
+                    ForEach(days, id: \.self) { day in
+                        let date = calendar.date(byAdding: .day, value: day - 1, to: start) ?? start
+                        let count = progress.count(on: date)
+                        Text("\(day)")
+                            .font(.caption.bold())
+                            .frame(maxWidth: .infinity)
+                            .aspectRatio(1, contentMode: .fit)
+                            .background(theme.color.opacity(count == 0 ? 0 : count < 20 ? 0.45 : 1), in: .circle)
+                            .accessibilityLabel("\(date.formatted(date: .long, time: .omitted)), \(count) reviewed")
+                    }
+                }
+            }
+            .padding(14)
+            .photoGlass(in: .rect(cornerRadius: 24))
+        }
+    }
+
+    /*
+     MARK: - Helpers
+     */
+
+    private func achievement(_ title: String, goal: Int, count: Int) -> some View {
+        HStack {
+            Label(title, systemImage: count >= goal ? "medal.fill" : "lock.fill")
+                .foregroundStyle(count >= goal ? Color.yellow : Color.secondary)
+            Spacer()
+            Text("\(min(count, goal))/\(goal)").monospacedDigit()
+        }
+    }
+
+    private func changeMonth(_ direction: Int) {
+        month = calendar.date(byAdding: .month, value: direction, to: month) ?? month
+    }
+}
