@@ -9,6 +9,7 @@ struct CleanupSummary: View {
     let result: CleanupResult
     @EnvironmentObject private var navigation: RootViewModel
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
+    @Environment(\.dynamicTypeSize) private var sizeText
     @State private var hasAppeared = false
 
     /*
@@ -36,7 +37,8 @@ struct CleanupSummary: View {
                     let before = result.before,
                     let after = result.after
                 {
-                    HStack(spacing: 18) {
+                    let layout = sizeText.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 18))
+                    layout {
                         StorageRing(snapshot: after, initial: before)
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Available space").bold()

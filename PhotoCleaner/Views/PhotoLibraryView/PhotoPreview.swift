@@ -180,6 +180,8 @@ struct PhotoDetails: View {
                 if photo.isVideo { LabeledContent("Duration", value: photo.durationTitle) }
                 if photo.isFavorite { Label("Favorite", systemImage: "heart.fill") }
             }
+            .scrollContentBackground(.hidden)
+            .background { PhotoCleanerBackground() }
             .navigationTitle("Details")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

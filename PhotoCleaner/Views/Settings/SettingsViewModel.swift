@@ -23,6 +23,9 @@ final class SettingsViewModel: NSObject, ObservableObject {
     @Published
     var photoAccessTitle: String = ""
     
+    let supportEmail = "kurtoshka1993@gmail.com"
+    @Published var isMailUnavailable = false
+
     var shareTitle: String {
         guard
             !AppID.isEmpty
@@ -96,9 +99,11 @@ final class SettingsViewModel: NSObject, ObservableObject {
         guard
             MFMailComposeViewController.canSendMail(),
             let presenter = UIApplication.shared.topViewController
-        else { return }
+        else {
+            isMailUnavailable = true
+            return
+        }
 
-        let recipientEmail: String = "kurtoshka1993@gmail.com"
         let subject: String = "Support request"
         var body: String = "\n\n"
         
@@ -113,7 +118,7 @@ final class SettingsViewModel: NSObject, ObservableObject {
         
         let mailViewController = MFMailComposeViewController()
         mailViewController.mailComposeDelegate = self
-        mailViewController.setToRecipients([recipientEmail])
+        mailViewController.setToRecipients([supportEmail])
         mailViewController.setSubject(subject)
         mailViewController.setMessageBody(body, isHTML: false)
         

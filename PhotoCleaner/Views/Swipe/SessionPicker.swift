@@ -48,6 +48,7 @@ struct SessionPicker: View {
                 sections("Months", groups: library.catalog.months)
                 sections("Years", groups: library.catalog.years)
             }
+            .scrollContentBackground(.hidden)
             .navigationTitle("Swipe through")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

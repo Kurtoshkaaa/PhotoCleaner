@@ -77,7 +77,10 @@ struct SubscriptionOption: Identifiable {
      */
 
     static func load() async throws -> [Self] {
-        let products = try await Product.products(for: SubscriptionPlan.allCases.map(\.id))
+        let identifiers = SubscriptionPlan.allCases.map(\.id)
+        let products = try await SubscriptionCatalog.load {
+            try await Product.products(for: identifiers)
+        }
         let monthly = products.first(where: SubscriptionPlan.monthly.matches)
         var options: [Self] = []
         for plan in SubscriptionPlan.allCases {

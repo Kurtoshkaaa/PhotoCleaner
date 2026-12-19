@@ -99,20 +99,21 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("iPhone storage")
                         .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(PhotoCleanerStyle.secondaryText)
                     Text("\(storage.used.fileSizeTitle) used")
                         .font(.system(.title2, design: .rounded, weight: .bold))
                         .contentTransition(.numericText())
                         .animation(isMotionReduced ? nil : .snappy, value: storage.used)
                     Text("\(storage.free.fileSizeTitle) free of \(storage.total.fileSizeTitle)")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(PhotoCleanerStyle.secondaryText)
 
                     Button(action: navigation.showReview) {
-                        Label("Review · \(library.volumeMarked.title)", systemImage: "trash.fill")
+                        Label(session.idsMarked.isEmpty ? "Review trash" : "Review · \(library.volumeMarked.title)", systemImage: "trash.fill")
                             .font(.footnote.bold())
                             .foregroundStyle(theme.light)
-                            .padding(.vertical, 6)
+                            .padding(.vertical, 14)
+                            .contentShape(.rect)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -201,14 +202,20 @@ struct HomeView: View {
 
     @ViewBuilder
     private var Collections: some View {
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: sizeText.isAccessibilitySize ? 1 : 2)
-        LazyVGrid(columns: columns, spacing: 12) {
-            ForEach(CollectionKind.allCases.filter { $0 != .photos && $0 != .memories }) { kind in
-                let items = library.catalog.collections[kind, default: []]
-                Button { collectionSelected = kind } label: {
-                    CollectionTile(kind: kind, items: items, volume: library.catalog.volumes[kind], isPending: kind.needsScan && library.scan == nil)
+        let kinds = CollectionKind.allCases.filter { $0 != .photos && $0 != .memories }
+        let columns = sizeText.isAccessibilitySize ? 1 : 2
+        LazyVStack(spacing: 12) {
+            ForEach(Array(stride(from: 0, to: kinds.count, by: columns)), id: \.self) { start in
+                HStack(spacing: 12) {
+                    ForEach(kinds[start...].prefix(columns)) { kind in
+                        let items = library.catalog.collections[kind, default: []]
+                        Button { collectionSelected = kind } label: {
+                            CollectionTile(kind: kind, items: items, volume: library.catalog.volumes[kind], isPending: kind.needsScan && library.scan == nil)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
-                .buttonStyle(.plain)
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -229,7 +236,7 @@ struct HomeView: View {
                     Text("On this day").font(.headline)
                     Text(Date.now, format: .dateTime.month(.wide).day())
                     Text(items.isEmpty ? "No past memories today" : "\(items.count) memories")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(PhotoCleanerStyle.secondaryText)
                 }
                 Spacer()
                 Image(systemName: "chevron.right")
@@ -255,7 +262,12 @@ struct HomeView: View {
                 ProgressView(value: Double(min(progress.today, 20)), total: 20)
                     .tint(theme.light)
                 HStack {
-                    Text("\(progress.today) of 20 reviewed today")
+                    if progress.today >= 20 {
+                        Label("Goal reached · \(progress.today) reviewed today", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(theme.light)
+                    } else {
+                        Text("\(progress.today) of 20 reviewed today")
+                    }
                     Spacer()
                     Image(systemName: "chevron.right")
                 }
@@ -286,7 +298,7 @@ private struct CollectionTile: View {
      */
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 3) {
             HStack {
                 Image(systemName: kind.symbol)
                     .font(.title2)
@@ -305,10 +317,13 @@ private struct CollectionTile: View {
                 .frame(width: 64, height: 54, alignment: .trailing)
                 .accessibilityHidden(true)
             }
-            Text(kind.rawValue).font(.headline).minimumScaleFactor(0.78)
+            Text(kind.rawValue)
+                .font(.headline)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Spacer(minLength: 0)
             Text(isPending ? "Scan to find" : items.isEmpty ? "No items" : "\(items.count) · \(volume?.title ?? "")")
                 .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(PhotoCleanerStyle.secondaryText)
         }
         .padding(15)
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -12,11 +12,9 @@ struct SubscriptionView: View {
     @Environment(\.cleanerTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @Environment(\.dynamicTypeSize) private var sizeText
-    @Environment(\.scenePhase) private var scenePhase
     @State private var message: String?
     @State private var planSelected = SubscriptionPlan.weekly
     @State private var hasAppeared = false
-    @State private var needsReload = false
 
     private var selected: SubscriptionOption? {
         store.options.first { $0.plan == planSelected } ?? store.options.first
@@ -50,18 +48,6 @@ struct SubscriptionView: View {
         }
         .background { PhotoCleanerBackground() }
         .onAppear { hasAppeared = true }
-        .task { await store.loadOptions() }
-        .onChange(of: scenePhase) {
-            if scenePhase == .background {
-                needsReload = true
-            } else if
-                scenePhase == .active,
-                needsReload
-            {
-                needsReload = false
-                Task { await store.loadOptions() }
-            }
-        }
         .onReceive(store.messages) { message = $0 }
         .alert("PhotoCleaner Pro", isPresented: Binding(
             get: { message != nil },
@@ -146,17 +132,15 @@ struct SubscriptionView: View {
                 ProgressView("Loading plans…").padding(.vertical, 36)
             } else {
                 VStack(spacing: 12) {
-                    Label("Plans unavailable", systemImage: "wifi.exclamationmark")
+                    Label("Plans unavailable", systemImage: "exclamationmark.circle")
                         .font(.headline)
-                    Text("We couldn’t load prices from the App Store. Check your connection and try again.")
+                    Text("We couldn’t load prices from the App Store. Please try again in a moment.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
-                    Button("Try again", systemImage: "arrow.clockwise") {
-                        Task { await store.loadOptions() }
-                    }
-                    .photoControlStyle()
-                    .disabled(store.isProcessing)
+                    Button("Try again", systemImage: "arrow.clockwise", action: store.retryOptions)
+                        .photoControlStyle()
+                        .disabled(store.isProcessing)
                 }
                 .padding(20)
                 .photoGlass(in: .rect(cornerRadius: 22))
@@ -198,7 +182,7 @@ struct SubscriptionView: View {
                     Button {
                         Task { await store.purchase(selected, using: purchase) }
                     } label: {
-                        if store.isProcessing || store.isLoading {
+                        if store.isProcessing {
                             ProgressView().tint(.white)
                         } else {
                             HStack {
@@ -208,7 +192,7 @@ struct SubscriptionView: View {
                         }
                     }
                     .buttonStyle(PhotoActionStyle())
-                    .disabled(store.isProcessing || store.isLoading)
+                    .disabled(store.isProcessing)
                     .accessibilityIdentifier("subscription-purchase")
 
                     Text(getBillingText(selected))

@@ -19,13 +19,17 @@ final class SubscriptionStore: ObservableObject {
 
     @Published private(set) var access: Access = SubscriptionConfiguration.isPaywallEnabled ? .checking : .disabled
     @Published private(set) var planActive: SubscriptionPlan?
-    @Published private(set) var options: [SubscriptionOption] = []
-    @Published private(set) var isLoading = false
+    @Published private var optionsLoaded: [SubscriptionOption]?
     @Published private(set) var isProcessing = false
     @Published private(set) var hasPendingPurchase = false
     @Published private(set) var renewalSummary: String?
     let messages = PassthroughSubject<String, Never>()
 
+    // nil means the catalog is still being prepared. Only a completed request can show an error.
+    var options: [SubscriptionOption] { optionsLoaded ?? [] }
+    var isLoading: Bool { optionsLoaded == nil }
+
+    private var taskOptions: Task<Void, Never>?
     private var revision = 0
     private var taskExpiration: Task<Void, Never>?
     private var isInBackground = false
@@ -40,6 +44,7 @@ final class SubscriptionStore: ObservableObject {
         else { return }
 
         isInBackground = true
+        resetOptions()
         revision += 1
         taskExpiration?.cancel()
         if access.canOpen { access = .checking }
@@ -49,6 +54,14 @@ final class SubscriptionStore: ObservableObject {
         // A declined Ask to Buy request may never produce a transaction.
         if isInBackground { hasPendingPurchase = false }
         isInBackground = false
+        // A failed prefetch during onboarding must not become the first paywall result.
+        if
+            access == .checking,
+            optionsLoaded?.isEmpty == true
+        {
+            resetOptions()
+        }
+        if planActive == nil { prepareOptions() }
         await checkAccess()
     }
 
@@ -61,27 +74,52 @@ final class SubscriptionStore: ObservableObject {
         else { return }
 
         access = .temporary
+        resetOptions()
     }
 
     func showPlans() {
-        if access == .temporary { access = .locked }
+        if access == .temporary {
+            access = .locked
+            prepareOptions()
+        }
     }
 
-    func loadOptions() async {
+    func prepareOptions() {
+        guard
+            SubscriptionConfiguration.isPaywallEnabled,
+            !isInBackground,
+            access == .checking || access == .locked,
+            optionsLoaded == nil,
+            taskOptions == nil
+        else { return }
+
+        taskOptions = Task { [weak self] in
+            let loaded = try? await SubscriptionOption.load()
+            guard
+                let self,
+                !Task.isCancelled
+            else { return }
+
+            self.optionsLoaded = loaded ?? []
+            self.taskOptions = nil
+        }
+    }
+
+    func retryOptions() {
         guard
             !isLoading,
+            options.isEmpty,
             !isProcessing
         else { return }
 
-        isLoading = true
-        defer { isLoading = false }
-        do {
-            let loaded = try await SubscriptionOption.load()
-            try Task.checkCancellation()
-            options = loaded
-        } catch {
-            if !Task.isCancelled { options = [] }
-        }
+        resetOptions()
+        prepareOptions()
+    }
+
+    private func resetOptions() {
+        taskOptions?.cancel()
+        taskOptions = nil
+        optionsLoaded = nil
     }
 
     func purchase(_ option: SubscriptionOption, using purchaseAction: PurchaseAction) async {
@@ -106,7 +144,8 @@ final class SubscriptionStore: ObservableObject {
             guard
                 await SubscriptionOption.getTrial(for: option.product) == option.trial
             else {
-                options = try await SubscriptionOption.load()
+                resetOptions()
+                prepareOptions()
                 messages.send("Your trial eligibility changed. Please check the updated price before continuing.")
                 return
             }
@@ -204,6 +243,7 @@ final class SubscriptionStore: ObservableObject {
             planActive = plan
             hasPendingPurchase = false
             access = .subscribed
+            resetOptions()
             scheduleCheck(at: transaction.expirationDate)
             Task { [weak self] in
                 let summary = await Self.getRenewalSummary(for: transaction)
@@ -225,7 +265,10 @@ final class SubscriptionStore: ObservableObject {
         taskExpiration?.cancel()
         planActive = nil
         renewalSummary = nil
-        if access != .temporary { access = .locked }
+        if access != .temporary {
+            access = .locked
+            prepareOptions()
+        }
     }
 
     private func process(_ result: VerificationResult<StoreKit.Transaction>) async {

@@ -33,6 +33,7 @@ struct PhotoCleanerApp: App {
                         .transition(.opacity.animation(.easeInOut(duration: 0.3)))
                 case .onboarding:
                     OnboardingView()
+                        .task { subscriptions.prepareOptions() }
                 case .main:
                     RootView()
                         .environmentObject(viewModel)
@@ -41,6 +42,7 @@ struct PhotoCleanerApp: App {
             .background(PhotoCleanerStyle.background.ignoresSafeArea())
             .environmentObject(subscriptions)
             .modifier(PhotoGlassPreferences())
+            .scrollIndicators(.hidden)
             .task { await subscriptions.observeTransactions() }
             .task { await subscriptions.observeStatus() }
             .animation(

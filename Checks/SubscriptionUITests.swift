@@ -8,6 +8,7 @@ final class SubscriptionUITests: XCTestCase {
      MARK: - Properties
      */
 
+    private static var hasInstalledApplication = false
     private var session: SKTestSession!
     private var app: XCUIApplication!
 
@@ -17,13 +18,22 @@ final class SubscriptionUITests: XCTestCase {
 
     override func setUp() async throws {
         continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+
+        // On a clean simulator XCTest installs the app on launch. StoreKit needs
+        // its registered bundle before it can attach the local configuration.
+        if !Self.hasInstalledApplication {
+            app.launch()
+            app.terminate()
+            Self.hasInstalledApplication = true
+        }
+
         let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "PhotoCleaner", withExtension: "storekit"))
         session = try SKTestSession(contentsOf: fixture)
         session.resetToDefaultState()
         session.disableDialogs = true
         session.clearTransactions()
-        app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         let application = try XCTUnwrap(app)
         let isolated = try XCTUnwrap(session)
         addTeardownBlock {
@@ -32,7 +42,7 @@ final class SubscriptionUITests: XCTestCase {
             isolated.resetToDefaultState()
         }
         application.launch()
-        try completeOnboardingIfNeeded()
+        completeOnboardingIfNeeded()
     }
 
     /*
@@ -61,6 +71,23 @@ final class SubscriptionUITests: XCTestCase {
         app.terminate()
         app.launch()
         XCTAssertTrue(purchase.waitForExistence(timeout: 10))
+    }
+
+    func testCatalogFailureAndManualRetry() async throws {
+        app.terminate()
+        try await session.setSimulatedError(.generic(.unknown), forAPI: .loadProducts)
+        app.launch()
+
+        let retry = app.buttons["Try again"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["subscription-purchase"].exists)
+        XCTAssertFalse(app.tabBars.firstMatch.exists)
+        XCTAssertTrue(app.buttons["subscription-restore"].isEnabled)
+        XCTAssertTrue(app.buttons["subscription-close"].isEnabled)
+
+        try await session.setSimulatedError(nil, forAPI: .loadProducts)
+        retry.tap()
+        assertCatalogAvailable()
     }
 
     func testRestorePurchaseRelaunchAndRefund() throws {
@@ -150,7 +177,7 @@ final class SubscriptionUITests: XCTestCase {
      MARK: - Helpers
      */
 
-    private func completeOnboardingIfNeeded() throws {
+    private func completeOnboardingIfNeeded() {
         let purchase = app.buttons["subscription-purchase"]
         if !purchase.waitForExistence(timeout: 4) {
             let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
@@ -166,6 +193,15 @@ final class SubscriptionUITests: XCTestCase {
                 if decline.waitForExistence(timeout: 2) { decline.tap() }
                 if welcome.exists { welcome.tap() }
             }
+        }
+        assertCatalogAvailable()
+    }
+
+    private func assertCatalogAvailable() {
+        let purchase = app.buttons["subscription-purchase"]
+        XCTAssertTrue(purchase.waitForExistence(timeout: 10), "Expected the local StoreKit catalog to load")
+        for plan in ["weekly", "monthly", "yearly"] {
+            XCTAssertTrue(app.buttons["subscription-\(plan)"].exists, "Missing \(plan) plan")
         }
         XCTAssertTrue(purchase.wait(for: \.isEnabled, toEqual: true, timeout: 10))
     }
