@@ -44,7 +44,7 @@ enum OnboardingState: Int, CaseIterable {
         case .permissions:
             return "Choose access"
         case .final:
-            return "Start swiping"
+            return SubscriptionConfiguration.isPaywallEnabled ? "Continue" : "Start swiping"
         }
     }
     

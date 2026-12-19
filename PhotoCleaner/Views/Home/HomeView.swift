@@ -318,4 +318,5 @@ private struct CollectionTile: View {
 
 #Preview {
     RootView()
+        .environmentObject(SubscriptionStore())
 }

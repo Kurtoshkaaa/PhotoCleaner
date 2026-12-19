@@ -16,6 +16,8 @@ struct PhotoCleanerApp: App {
     
     @StateObject
     private var viewModel = PhotoCleanerAppViewModel()
+
+    @StateObject private var subscriptions = SubscriptionStore()
     
     /*
      MARK: - Body
@@ -37,7 +39,10 @@ struct PhotoCleanerApp: App {
                 }
             }
             .background(PhotoCleanerStyle.background.ignoresSafeArea())
+            .environmentObject(subscriptions)
             .modifier(PhotoGlassPreferences())
+            .task { await subscriptions.observeTransactions() }
+            .task { await subscriptions.observeStatus() }
             .animation(
                 .easeInOut(duration: 0.2),
                 value: viewModel.state

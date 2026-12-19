@@ -1,0 +1,94 @@
+{
+  "identifier": "PHOTOCLEANER-SUBSCRIPTIONS",
+  "nonRenewingSubscriptions": [],
+  "products": [],
+  "settings": {
+    "_failTransactionsEnabled": false,
+    "_locale": "en_US",
+    "_storefront": "USA",
+    "_storeKitErrors": []
+  },
+  "subscriptionGroups": [
+    {
+      "id": "72774001",
+      "localizations": [],
+      "name": "PhotoCleaner Pro",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "8.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "72774101",
+          "introductoryOffer": {
+            "internalID": "72774201",
+            "paymentMode": "free",
+            "subscriptionPeriod": "P3D"
+          },
+          "localizations": [
+            {
+              "description": "Unlimited photo review and smart collections",
+              "displayName": "PhotoCleaner Pro Weekly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "com.kurtoshka.photoCleaner.PhotoCleaner.pro.weekly",
+          "recurringSubscriptionPeriod": "P1W",
+          "referenceName": "Weekly",
+          "subscriptionGroupID": "72774001",
+          "type": "RecurringSubscription",
+          "winBackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "13.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "72774102",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Unlimited photo review and smart collections",
+              "displayName": "PhotoCleaner Pro Monthly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "com.kurtoshka.photoCleaner.PhotoCleaner.pro.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Monthly",
+          "subscriptionGroupID": "72774001",
+          "type": "RecurringSubscription",
+          "winBackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "39.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "72774103",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Unlimited photo review and smart collections",
+              "displayName": "PhotoCleaner Pro Yearly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "com.kurtoshka.photoCleaner.PhotoCleaner.pro.yearly",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "Yearly",
+          "subscriptionGroupID": "72774001",
+          "type": "RecurringSubscription",
+          "winBackOffers": []
+        }
+      ]
+    }
+  ],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
+}

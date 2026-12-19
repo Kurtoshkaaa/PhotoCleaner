@@ -5,6 +5,7 @@
 //  Created by Alexey Kurto on 25.09.25.
 //
 
+import StoreKit
 import SwiftUI
 
 struct SettingsView: View {
@@ -15,6 +16,9 @@ struct SettingsView: View {
     
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+
+    @EnvironmentObject private var subscriptions: SubscriptionStore
+    @State private var isManagingSubscriptions = false
 
     @EnvironmentObject private var library: PhotosLibraryViewModel
     @AppStorage("cleanerTheme") private var theme = CleanerTheme.purple
@@ -39,6 +43,24 @@ struct SettingsView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 24.0.scaled) {
+                    if SubscriptionConfiguration.isPaywallEnabled {
+                        SettingsGlassGroup {
+                            SettingsActionRow(
+                                icon: .system("crown.fill"),
+                                title: "PhotoCleaner Pro",
+                                trailingTitle: subscriptions.planActive?.title ?? "View plans",
+                                action: openSubscription
+                            )
+                            if let summary = subscriptions.renewalSummary {
+                                Text(summary)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.bottom, 14)
+                            }
+                        }
+                    }
+
                     SettingsGlassGroup {
                         SettingsToggleRow(
                             icon: .system("square.2.layers.3d"),
@@ -180,6 +202,12 @@ struct SettingsView: View {
                     Button("Done", action: { dismiss() })
                 }
             }
+            .manageSubscriptionsSheet(isPresented: $isManagingSubscriptions)
+            .onChange(of: isManagingSubscriptions) {
+                if !isManagingSubscriptions {
+                    Task { await subscriptions.checkAccess() }
+                }
+            }
             .alert("Couldn’t change the icon", isPresented: Binding(
                 get: { messageIcon != nil },
                 set: { if !$0 { messageIcon = nil } }
@@ -197,6 +225,15 @@ struct SettingsView: View {
     /*
      MARK: - Actions
      */
+
+    private func openSubscription() {
+        if subscriptions.access == .subscribed {
+            isManagingSubscriptions = true
+        } else {
+            dismiss()
+            subscriptions.showPlans()
+        }
+    }
 
     private func changeIcon(_ choice: CleanerTheme) {
         guard
@@ -390,4 +427,5 @@ private enum SettingsRowIcon {
 #Preview {
     SettingsView()
         .environmentObject(PhotosLibraryViewModel())
+        .environmentObject(SubscriptionStore())
 }

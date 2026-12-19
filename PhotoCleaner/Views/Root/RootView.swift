@@ -7,6 +7,7 @@ struct RootView: View {
      */
 
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
+    @EnvironmentObject private var subscriptions: SubscriptionStore
     @State private var isFlying = false
     @StateObject private var viewModel = RootViewModel()
     @StateObject private var library = PhotosLibraryViewModel()
@@ -18,6 +19,37 @@ struct RootView: View {
      */
 
     var body: some View {
+        ZStack {
+            switch subscriptions.access {
+            case .checking:
+                ZStack {
+                    PhotoCleanerBackground()
+                    ProgressView("Checking subscription…")
+                }
+            case .locked:
+                SubscriptionView()
+            case .subscribed, .temporary, .disabled:
+                ApplicationContent
+            }
+        }
+        .onChange(of: scenePhase, initial: true) {
+            switch scenePhase {
+            case .active:
+                Task { await subscriptions.activate() }
+            case .background:
+                if subscriptions.access.canOpen {
+                    library.stopScan()
+                    library.saveProgress(shouldDelay: false)
+                }
+                subscriptions.enterBackground()
+            default:
+                break
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var ApplicationContent: some View {
         TabView(selection: $viewModel.sectionSelected) {
             Tab("Home", systemImage: "house.fill", value: RootViewModel.Section.home) {
                 HomeView()
@@ -76,13 +108,9 @@ struct RootView: View {
                 .environmentObject(library)
                 .presentationDragIndicator(.visible)
         }
-        .onChange(of: scenePhase, initial: true) {
-            if scenePhase == .active {
-                library.refresh()
-            } else if scenePhase == .background {
-                library.stopScan()
-                library.saveProgress(shouldDelay: false)
-            }
+        .onAppear { library.refresh() }
+        .onChange(of: scenePhase) {
+            if scenePhase == .active { library.refresh() }
         }
     }
 }
@@ -118,4 +146,5 @@ private struct TrashFlight: View {
 
 #Preview {
     RootView()
+        .environmentObject(SubscriptionStore())
 }
