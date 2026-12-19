@@ -18,22 +18,22 @@ enum OnboardingState: Int, CaseIterable {
     var title: String {
         switch self {
         case .welcome:
-            return "Clean Photos Like a Game"
+            return "Keep the good ones"
         case .permissions:
-            return "Allow Photo Access"
+            return "Choose your photos"
         case .final:
-            return "Ready to Swipe"
+            return "Ready to swipe"
         }
     }
 
     var description: String {
         switch self {
         case .welcome:
-            return "Swipe right to keep the shots you love and left to mark clutter for deletion."
+            return "Swipe right to keep a photo or left to send it to the review list."
         case .permissions:
-            return "PhotoCleaner needs access to show your library as swipe cards and delete only photos you confirm."
+            return "Give PhotoCleaner access to your whole library or just the photos you want to sort."
         case .final:
-            return "Your gallery is ready. Start a quick swipe session and sort photos in minutes."
+            return "Changed your mind? Undo the last swipe or open Review to rescue a photo before deleting."
         }
     }
 
@@ -42,9 +42,9 @@ enum OnboardingState: Int, CaseIterable {
         case .welcome:
             return "Continue"
         case .permissions:
-            return "Allow Access"
+            return "Choose access"
         case .final:
-            return "Get Started"
+            return "Start swiping"
         }
     }
     
@@ -67,73 +67,45 @@ final class OnboardingViewModel: ObservableObject {
      MARK: - Properties
      */
 
-    @Published
-    var currentPageIndex: Int = 0
-
-    var state: OnboardingState {
-        OnboardingState.allCases[currentPageIndex]
-    }
-
-    
-    /*
-     MARK: - Life circle
-     */
-    
+    @Published private(set) var state: OnboardingState = .welcome
+    @Published private(set) var isRequestingAccess = false
 
     /*
-     MARK: - Methods
+     MARK: - Actions
      */
-    
 
     func updateState() {
         switch state {
         case .welcome:
-            currentPageIndex = 1
+            state = .permissions
         case .permissions:
-            requestPhotosAccess()
+            requestPhotoAccess()
         case .final:
-            try? Settings.current.realm?.safeWrite {
-                Settings.current.isOnboardingCompleted = true
-            }
-        }
-    }
-    
-    func requestPhotosAccess() {
-        let current = PHPhotoLibrary.authorizationStatus(for: .readWrite)
-
-        switch current {
-        case .notDetermined:
-            PHPhotoLibrary.requestAuthorization(for: .readWrite) { [weak self] newStatus in
-                DispatchQueue.main.async {
-                    self?.handlePhotoStatus(newStatus)
-                }
-            }
-        default:
-            handlePhotoStatus(current)
-        }
-    }
-    
-    private func handlePhotoStatus(_ status: PHAuthorizationStatus) {
-        switch status {
-        case .authorized:
-            currentPageIndex += 1
-        case .limited:
-            currentPageIndex += 1
-        case .denied, .restricted:
-            openAppSettings()
-        case .notDetermined:
-            break
-        @unknown default:
-            break
+            finishOnboarding()
         }
     }
 
-    private func openAppSettings() {
+    private func requestPhotoAccess() {
         guard
-            let url = URL(string: UIApplication.openSettingsURLString),
-            UIApplication.shared.canOpenURL(url)
+            !isRequestingAccess
         else { return }
-        
-        UIApplication.shared.open(url)
+
+        isRequestingAccess = true
+        Task {
+            let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+            isRequestingAccess = false
+            switch status {
+            case .authorized, .limited:
+                state = .final
+            default:
+                finishOnboarding()
+            }
+        }
+    }
+
+    private func finishOnboarding() {
+        try? Settings.current.realm?.safeWrite {
+            Settings.current.isOnboardingCompleted = true
+        }
     }
 }

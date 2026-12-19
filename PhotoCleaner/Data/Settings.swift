@@ -5,9 +5,10 @@
 //  Created by Alexey Kurto on 24.09.25.
 //
 
+internal import Realm
 import RealmSwift
 
-fileprivate var SettingsID: String = "Settings"
+fileprivate let SettingsID: String = "Settings"
 
 final class Settings: Object, ObjectKeyIdentifiable {
     

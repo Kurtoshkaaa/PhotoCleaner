@@ -17,7 +17,8 @@ extension Realm {
                 let bundleVersionString = Bundle.main.infoDictionary?["CFBundleVersion"] as? String,
                 let bundleVersion = UInt64(bundleVersionString)
             {
-                realmConfig.schemaVersion = bundleVersion
+                // Repair stores created without the Settings primary key by earlier builds.
+                realmConfig.schemaVersion = max(2, bundleVersion)
             }
             
             realmConfig.migrationBlock = { migration, oldSchemaVersion in

@@ -1,49 +1,48 @@
-//
-//  RootView.swift
-//  PhotoCleaner
-//
-//  Created by Alexey Kurto on 24.09.25.
-//
-
 import SwiftUI
 
 struct RootView: View {
-    
+
     /*
      MARK: - Properties
      */
-    
-    @StateObject
-    private var viewModel = RootViewModel()
-    
-    @StateObject
-    private var router = Router()
-    
-    @State
-    private var selectedSection: Section = .photo
-    
+
+    @StateObject private var viewModel = RootViewModel()
+    @StateObject private var library = PhotosLibraryViewModel()
+    @Environment(\.scenePhase) private var scenePhase
+
     /*
      MARK: - Body
      */
-    
+
     var body: some View {
-        NavigationStack(path: $router.navigationPath) {
-            TabView(selection: $selectedSection) {
-                Tab("Library", systemImage: "photo.stack", value: Section.photo) {
-                    PhotosLibraryView()
-                }
-                
-                Tab("Swipe", systemImage: "hand.draw", value: Section.swipe) {
-                    SwipeView()
-                }
-                
-                Tab("Settings", systemImage: "gear", value: Section.settings) {
-                    SettingsView()
-                }
+        TabView(selection: $viewModel.sectionSelected) {
+            Tab("Library", systemImage: "square.grid.2x2.fill", value: RootViewModel.Section.library) {
+                PhotosLibraryView()
             }
-            .tint(.color1)
-            .frame(maxWidth: .infinity,maxHeight: .infinity)
-            .environmentObject(router)
+
+            Tab("Swipe", systemImage: "rectangle.portrait.on.rectangle.portrait.angled.fill", value: .swipe) {
+                SwipeView()
+            }
+
+            Tab("Review", systemImage: "trash.fill", value: .review) {
+                ReviewView()
+            }
+            .badge(library.session.idsMarked.count)
+        }
+        .environmentObject(viewModel)
+        .environmentObject(library)
+        .tint(PhotoCleanerStyle.lavender)
+        .disabled(library.isDeleting)
+        .sheet(isPresented: $viewModel.isSettingsPresented) {
+            SettingsView()
+                .presentationDragIndicator(.visible)
+        }
+        .onChange(of: scenePhase, initial: true) {
+            if scenePhase == .active {
+                library.refresh()
+            } else if scenePhase == .background {
+                library.saveProgress(shouldDelay: false)
+            }
         }
     }
 }

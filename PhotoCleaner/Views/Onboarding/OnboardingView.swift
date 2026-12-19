@@ -1,188 +1,155 @@
-//
-//  OnboardingView.swift
-//  PhotoCleaner
-//
-//  Created by Alexey Kurto on 24.09.25.
-//
-
 import SwiftUI
-import RealmSwift
-import Lottie
 
 struct OnboardingView: View {
-    
-    /*
-     MARK: - Properties
-     */
-    
-    @StateObject
-    private var viewModel = OnboardingViewModel()
-    
-    /*
-     MARK: - Body
-     */
-    
-    var body: some View {
-        GeometryReader { geometryProxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                VStack(spacing: 32.0.scaled) {
-                    OnboardingPageView(
-                        state: viewModel.state,
-                        finishAction: {
-                            viewModel.currentPageIndex = 4
-                        }
-                    )
-                    .frame(width: geometryProxy.size.width)
-                    .id(viewModel.currentPageIndex)
-                    
-                    ProgressCapsuleView(progress: Double(viewModel.state.rawValue) / Double(OnboardingState.allCases.count))
-                        .frame(width: 200.0.scaled, height: 8.0.scaled)
-                    
-                    Button(action: {
-                        viewModel.updateState()
-                    }) {
-                        Text(viewModel.state.buttonTitle)
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(.color1)
-                            .frame(height: 52.0.scaled)
-                            .frame(maxWidth: .infinity)
-                            .cornerRadius(12.0.scaled)
-                    }
-                    .buttonStyle(.glass)
-                    .padding(.bottom, 32.0.scaled)
-                    .padding(.horizontal, 16.0.scaled)
-                }
-                .frame(maxHeight: .infinity, alignment: .bottom)
-            }
-            .scrollDisabled(true)
-            .background(
-                Image("SplashBackground")
-                    .resizable()
-                    .ignoresSafeArea()
-            )
-            .edgesIgnoringSafeArea(.bottom)
-        }
-        .animation(
-            .easeInOut(duration: 0.2),
-            value: viewModel.state
-        )
-        .frame(maxHeight: .infinity)
-        .edgesIgnoringSafeArea(.bottom)
-        .background(.color2)
-    }
-}
 
-private struct OnboardingPageView: View {
-    
     /*
      MARK: - Properties
      */
-    
-    var state: OnboardingState
-    var finishAction: (() -> Void)?
-    
+
+    @StateObject private var viewModel = OnboardingViewModel()
+    @Environment(\.accessibilityReduceMotion) private var isMotionReduced
+    @State private var stepReady: OnboardingState = .welcome
+
     /*
      MARK: - Body
      */
-    
+
     var body: some View {
-        VStack(spacing: 48.0.scaled) {
-            Image(state.imageName)
-                .resizable()
-                .scaledToFit()
+        VStack(spacing: 20) {
+            ProgressIndicator
+
+            /*
+             */
+
+            ScrollView {
+                VStack(spacing: 18) {
+                    Artwork
+
+                    layers(alignment: .top) { step in
+                        Text(step.title)
+                            .font(.system(.largeTitle, design: .rounded, weight: .heavy))
+                            .accessibilityAddTraits(.isHeader)
+                    }
+
+                    layers(alignment: .top) { step in
+                        Text(step.description)
+                            .font(.body)
+                            .foregroundStyle(.secondary)
+                            .lineSpacing(3)
+                    }
+                    .padding(.horizontal, 8)
+                }
                 .frame(maxWidth: .infinity)
-            
-            VStack(spacing: 8.0.scaled) {
-                Text(state.title)
-                    .foregroundStyle(.color1)
-                    .font(.system(size: 28.0.scaled, weight: .bold))
-                    .fontWeight(.bold)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                
-                Text(state.description)
-                    .foregroundStyle(.color10)
-                    .font(.system(size: 15.0.scaled, weight: .regular))
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
+                .multilineTextAlignment(.center)
             }
-            .padding(.horizontal, 16.0.scaled)
-        }
-    }
-}
+            .defaultScrollAnchor(.center, for: .alignment)
+            .scrollBounceBehavior(.basedOnSize)
 
-struct ProgressCapsuleView: View {
-    
-    /*
-     MARK: - Properties
-     */
-    
-    let progress: Double
-    
-    /*
-     MARK: - Body
-     */
-    
-    var body: some View {
-        GeometryReader { geometry in
-            let width = geometry.size.width
-            
-            Capsule()
-                .fill(.color1.opacity(0.1))
-                .overlay(
-                    Capsule()
-                        .fill(.color1)
-                        .frame(width: max(25, width * progress)),
-                    alignment: .leading
-                )
-        }
-    }
-}
+            /*
+             */
 
-struct SearchingProgressCounterView: View {
-    
-    /*
-     MARK: - Properties
-     */
-    
-    let finishAction: () -> Void
-    
-    @State
-    private var progress: Double = 0.0
-    
-    private let step = 0.1
-    private let duration = 5.0
-    
-    /*
-     MARK: - Body
-     */
-    
-    var body: some View {
-        Text("\(Int(progress))%")
-            .foregroundStyle(.color1)
-            .font(.system(size: 36.0.scaled, weight: .bold))
-            .onAppear {
-                var currentStepValue: Double = 0.0
-                
-                Timer.scheduledTimer(
-                    withTimeInterval: step,
-                    repeats: true
-                ) { timer in
-                    currentStepValue += step
-                    let value = min(currentStepValue / duration * 100.0, 100.0)
-                    progress = value
-                    
-                    guard
-                        value >= 100
-                    else { return }
-                    
-                    timer.invalidate()
-                    
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                        finishAction()
+            Button(action: continueOnboarding) {
+                layers { step in
+                    HStack {
+                        Text(step.buttonTitle)
+                        Image(systemName: "arrow.right")
+                            .accessibilityHidden(true)
                     }
                 }
             }
+            .accessibilityLabel(viewModel.state.buttonTitle)
+            .buttonStyle(PhotoActionStyle())
+            .allowsHitTesting(stepReady == viewModel.state && !viewModel.isRequestingAccess)
+            .padding(.bottom, 16)
+        }
+        .padding(.horizontal, 24)
+        .background { PhotoCleanerBackground() }
+        .task(id: viewModel.state) {
+            await waitForTransition()
+        }
+    }
+
+    @ViewBuilder
+    private var ProgressIndicator: some View {
+        HStack(spacing: 7) {
+            ForEach(OnboardingState.allCases, id: \.self) { step in
+                Capsule()
+                    .fill(step == viewModel.state ? PhotoCleanerStyle.lavender : .white.opacity(0.22))
+                    .frame(width: step == viewModel.state ? 26 : 8, height: 8)
+            }
+        }
+        .animation(isMotionReduced ? nil : OnboardingMotion.progress, value: viewModel.state)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Step \(viewModel.state.rawValue) of \(OnboardingState.allCases.count)")
+        .padding(.top, 18)
+    }
+
+    @ViewBuilder
+    private var Artwork: some View {
+        Color.clear
+            .aspectRatio(1.1, contentMode: .fit)
+            .frame(maxWidth: 360)
+            .overlay {
+                layers { step in
+                    let hasAppeared = step.rawValue <= viewModel.state.rawValue
+                    Image(step.imageName)
+                        .resizable()
+                        .scaledToFit()
+                        .scaleEffect(isMotionReduced || hasAppeared ? 1 : 0.95)
+                        .animation(isMotionReduced ? nil : OnboardingMotion.scaleIn, value: hasAppeared)
+                }
+            }
+            .padding(.bottom, 18)
+            .accessibilityHidden(true)
+    }
+
+    /*
+     MARK: - Helpers
+     */
+
+    // Each stack measures all three steps so only opacity changes during a transition.
+    @ViewBuilder
+    private func layers<Content: View>(
+        alignment: Alignment = .center,
+        @ViewBuilder content: @escaping (OnboardingState) -> Content
+    ) -> some View {
+        ZStack(alignment: alignment) {
+            ForEach(OnboardingState.allCases, id: \.self) { step in
+                let isActive = step == viewModel.state
+                let animation = isActive ? OnboardingMotion.fadeIn : OnboardingMotion.fadeOut
+                content(step)
+                    .opacity(isActive ? 1 : 0)
+                    .animation(isMotionReduced ? nil : animation, value: isActive)
+                    .accessibilityHidden(!isActive)
+            }
+        }
+    }
+
+    /*
+     MARK: - Actions
+     */
+
+    private func continueOnboarding() {
+        guard
+            stepReady == viewModel.state,
+            !viewModel.isRequestingAccess
+        else { return }
+
+        viewModel.updateState()
+    }
+
+    private func waitForTransition() async {
+        if
+            !isMotionReduced,
+            stepReady != viewModel.state
+        {
+            do {
+                try await Task.sleep(for: .seconds(OnboardingMotion.durationTransition))
+            } catch {
+                return
+            }
+        }
+        stepReady = viewModel.state
     }
 }
 

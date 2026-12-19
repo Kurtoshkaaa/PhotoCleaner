@@ -6,7 +6,6 @@
 //
 
 import SwiftUI
-import Lottie
 
 struct SettingsView: View {
     
@@ -14,11 +13,14 @@ struct SettingsView: View {
      MARK: - Properties
      */
     
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+
     @StateObject
     private var viewModel = SettingsViewModel()
     
     @AppStorage("photoCleanerAskBeforeDeletingMarkedPhotos")
-    private var askBeforeDeletingMarkedPhotos: Bool = true
+    private var shouldConfirmDelete: Bool = true
     
     /*
      MARK: - Body
@@ -26,10 +28,8 @@ struct SettingsView: View {
     
     var body: some View {
         NavigationStack {
-            ScrollView(showsIndicators: false) {
+            ScrollView {
                 VStack(spacing: 24.0.scaled) {
-                    headerView
-                    
                     SettingsGlassGroup {
                         SettingsActionRow(
                             icon: .asset("SupportIcon"),
@@ -66,8 +66,8 @@ struct SettingsView: View {
                         
                         SettingsToggleRow(
                             icon: .system("trash.slash.fill"),
-                            title: "Ask Before Delete",
-                            isOn: $askBeforeDeletingMarkedPhotos
+                            title: "Confirm deletion",
+                            isOn: $shouldConfirmDelete
                         )
                     }
                     
@@ -108,37 +108,17 @@ struct SettingsView: View {
             .background {
                 PhotoCleanerBackground()
             }
-            .onAppear {
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done", action: { dismiss() })
+                }
+            }
+            .onChange(of: scenePhase, initial: true) {
                 viewModel.setupPhotoAccessTitle()
             }
-            .loadingOverlay
         }
-    }
-    
-    /*
-     MARK: - Private views
-    */
-    
-    private var headerView: some View {
-        HStack(spacing: 2.0.scaled) {
-            Text("Settings")
-                .foregroundStyle(.color1)
-                .font(.system(size: 28.0.scaled, weight: .bold))
-                .multilineTextAlignment(.center)
-            
-            LottieView(animation: .named("Settings"))
-                .playing(loopMode: .loop)
-                .valueProvider(
-                    ColorValueProvider(LottieColor(r: 1.0, g: 1.0, b: 1.0, a: 1.0)),
-                    for: AnimationKeypath(keypath: "**.Fill 1.Color")
-                )
-                .valueProvider(
-                    ColorValueProvider(LottieColor(r: 1.0, g: 1.0, b: 1.0, a: 1.0)),
-                    for: AnimationKeypath(keypath: "**.Stroke.Color")
-                )
-                .frame(width: 48.0.scaled, height: 48.0.scaled)
-        }
-        .frame(maxWidth: .infinity, alignment: .center)
     }
 }
 
@@ -214,17 +194,11 @@ private struct SettingsToggleRow: View {
         HStack(spacing: 8.0.scaled) {
             SettingsRowIconView(icon: icon)
             
-            Text(title)
-                .foregroundStyle(.color1)
-                .font(.system(size: 17.0.scaled, weight: .regular))
-            
-            Spacer()
-            
-            Toggle("", isOn: $isOn)
-                .labelsHidden()
-                .tint(.color4)
+            Toggle(title, isOn: $isOn)
+                .font(.body)
+                .tint(PhotoCleanerStyle.violet)
         }
-        .frame(height: 52.0.scaled)
+        .padding(.vertical, 14)
         .contentShape(Rectangle())
     }
 }
@@ -268,7 +242,7 @@ private struct SettingsRowContent: View {
                     .frame(width: 24.0.scaled, height: 24.0.scaled)
             }
         }
-        .frame(height: 52.0.scaled)
+        .padding(.vertical, 14)
         .contentShape(Rectangle())
     }
 }
