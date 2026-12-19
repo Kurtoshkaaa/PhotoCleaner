@@ -134,7 +134,7 @@ final class SubscriptionStore: ObservableObject {
         guard
             AppStore.canMakePayments
         else {
-            messages.send("Purchases are disabled on this device. Check your Screen Time settings.")
+            messages.send(String(localized: "Purchases are disabled on this device. Check your Screen Time settings."))
             return
         }
 
@@ -146,7 +146,7 @@ final class SubscriptionStore: ObservableObject {
             else {
                 resetOptions()
                 prepareOptions()
-                messages.send("Your trial eligibility changed. Please check the updated price before continuing.")
+                messages.send(String(localized: "Your trial eligibility changed. Please check the updated price before continuing."))
                 return
             }
 
@@ -155,18 +155,28 @@ final class SubscriptionStore: ObservableObject {
                 access == .locked
             else { return }
 
+            ProductMetrics.record(.purchaseStarted)
             switch try await purchaseAction(option.product) {
             case .success(let result):
                 await process(result)
+                if
+                    case .verified(let transaction) = result,
+                    transaction.productID == option.id,
+                    transaction.revocationDate == nil
+                {
+                    ProductMetrics.record(.purchaseVerified)
+                }
             case .pending:
+                ProductMetrics.record(.purchasePending)
                 hasPendingPurchase = true
-                messages.send("Your purchase is awaiting approval. Access will unlock automatically once Apple confirms it.")
+                messages.send(String(localized: "Your purchase is awaiting approval. Access will unlock automatically once Apple confirms it."))
             case .userCancelled:
-                break
+                ProductMetrics.record(.purchaseCancelled)
             @unknown default:
-                messages.send("Couldn’t confirm your purchase. Try Restore Purchases.")
+                messages.send(String(localized: "Couldn’t confirm your purchase. Try Restore Purchases."))
             }
         } catch StoreKitError.userCancelled {
+            ProductMetrics.record(.purchaseCancelled)
             return
         } catch {
             messages.send(error.localizedDescription)
@@ -184,7 +194,7 @@ final class SubscriptionStore: ObservableObject {
             try await AppStore.sync()
             await checkAccess()
             if access == .locked {
-                messages.send("No active PhotoCleaner subscription was found for this Apple Account.")
+                messages.send(String(localized: "No active PhotoCleaner subscription was found for this Apple Account."))
             }
         } catch StoreKitError.userCancelled {
             return
@@ -275,7 +285,7 @@ final class SubscriptionStore: ObservableObject {
         guard
             case .verified(let transaction) = result
         else {
-            messages.send("Apple couldn’t verify the transaction. Try Restore Purchases.")
+            messages.send(String(localized: "Apple couldn’t verify the transaction. Try Restore Purchases."))
             return
         }
 
@@ -298,15 +308,15 @@ final class SubscriptionStore: ObservableObject {
         else { return nil }
 
         if status.state == .inGracePeriod {
-            return "Your payment needs attention. Manage your subscription to keep access."
+            return String(localized: "Your payment needs attention. Manage your subscription to keep access.")
         }
 
         guard
             let date = transaction.expirationDate?.formatted(date: .abbreviated, time: .omitted)
         else { return nil }
 
-        let prefix = transaction.offer?.paymentMode == .freeTrial ? "Free trial · " : ""
-        return prefix + (renewal.willAutoRenew ? "Renews on \(date)" : "Access until \(date)")
+        let prefix = transaction.offer?.paymentMode == .freeTrial ? String(localized: "Free trial · ") : ""
+        return prefix + (renewal.willAutoRenew ? String(localized: "Renews on \(date)") : String(localized: "Access until \(date)"))
     }
 
     private func scheduleCheck(at expiration: Date?) {

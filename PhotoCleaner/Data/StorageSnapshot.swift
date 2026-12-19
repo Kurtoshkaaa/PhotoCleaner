@@ -49,7 +49,7 @@ nonisolated struct MediaVolume {
 
     var title: String {
         if countUnknown == 0 { return bytes.fileSizeTitle }
-        return bytes > 0 ? "\(bytes.fileSizeTitle)+" : "Size unavailable"
+        return bytes > 0 ? "\(bytes.fileSizeTitle)+" : String(localized: "Size unavailable")
     }
 
     /*

@@ -7,7 +7,18 @@ struct SwipeCard: View {
      MARK: - Properties
      */
 
+    struct Feedback: Equatable {
+        let decision: SwipeSession.Decision?
+        let tint: Color
+        let strength: Double
+    }
+
     let photo: PhotoItem
+    let isFocused: Bool
+    let isReversed: Bool
+    let haptic: SwipeHaptic
+    @Binding var accent: Color?
+    let updateFeedbackAction: (Feedback?) -> Void
     let isCurrent: Bool
     let isRevealed: Bool
     let isReady: Bool
@@ -43,7 +54,12 @@ struct SwipeCard: View {
     }
 
     private var isKeeping: Bool {
-        decision == .keep || (decision == nil && translation.width > 0)
+        if let decision { return decision == .keep }
+        return SwipeSession.Decision.getChoice(isRight: translation.width > 0, isReversed: isReversed) == .keep
+    }
+
+    private var movesRight: Bool {
+        isKeeping != isReversed
     }
 
     private var tint: Color {
@@ -51,8 +67,20 @@ struct SwipeCard: View {
         return isKeeping ? theme.color : PhotoCleanerStyle.coral
     }
 
+    private let threshold: CGFloat = 80
+
     private var strength: Double {
-        decision == nil ? min(1, max(abs(translation.width), abs(translation.height)) / 80) : 1
+        decision == nil ? min(1, max(abs(translation.width), abs(translation.height)) / threshold) : 1
+    }
+
+    private var feedback: Feedback? {
+        guard
+            isCurrent,
+            strength > 0,
+            !isVertical || isFavoriteGesture || canSkip
+        else { return nil }
+
+        return Feedback(decision: isVertical ? nil : (isKeeping ? .keep : .trash), tint: tint, strength: strength)
     }
 
     /*
@@ -62,9 +90,9 @@ struct SwipeCard: View {
     var body: some View {
         GeometryReader { geometry in
             let width = geometry.size.width
-            let offset = decision == nil ? (isVertical ? 0 : translation.width) : width * (isKeeping ? 1.35 : -1.35)
+            let offset = decision == nil ? (isVertical ? 0 : translation.width) : width * (movesRight ? 1.35 : -1.35)
 
-            PhotoImage(photo: photo, style: .card, setReadyAction: setReadyAction)
+            PhotoImage(photo: photo, style: .card, accent: $accent, setReadyAction: setReadyAction)
                 .background(PhotoCleanerStyle.background)
                 .overlay {
                     if isRevealed {
@@ -92,7 +120,12 @@ struct SwipeCard: View {
                 .animation(isMotionReduced ? nil : .easeOut(duration: 0.22), value: isRevealed)
                 .rotationEffect(.degrees(isMotionReduced ? 0 : offset / max(width, 1) * 12))
                 .offset(x: isMotionReduced ? 0 : offset, y: isVertical && !isMotionReduced ? translation.height * 0.44 : 0)
-                .sensoryFeedback(.selection, trigger: strength >= 1 && decision == nil) { _, reached in reached }
+                .onChange(of: feedback) {
+                    if isCurrent { updateFeedbackAction(feedback) }
+                }
+                .sensoryFeedback(trigger: feedback?.strength == 1 && decision == nil) { _, reached in
+                    reached ? haptic.impact : nil
+                }
                 .opacity(isMotionReduced && decision != nil ? 0 : 1)
                 .highPriorityGesture(dragGesture(width: width), isEnabled: isCurrent && isReady && decision == nil)
                 .allowsHitTesting(isCurrent && decision == nil)
@@ -103,7 +136,7 @@ struct SwipeCard: View {
     @ViewBuilder
     private var PhotoOverlay: some View {
         ZStack(alignment: .bottomLeading) {
-            LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .init(x: 0.5, y: 0.72), endPoint: .bottom)
+            LinearGradient(colors: [.clear, .black.opacity(isFocused ? 0.18 : 0.8)], startPoint: .init(x: 0.5, y: 0.72), endPoint: .bottom)
                 .contentShape(.rect)
                 .gesture(
                     TapGesture(count: 2).onEnded { previewAction(true) }
@@ -143,6 +176,8 @@ struct SwipeCard: View {
                 .padding(.vertical, 9)
                 .photoGlass(in: .rect(cornerRadius: 20))
                 .allowsHitTesting(false)
+                .opacity(isFocused ? 0 : 1)
+                .accessibilityHidden(isFocused)
 
                 Spacer(minLength: 10)
 
@@ -156,7 +191,7 @@ struct SwipeCard: View {
             .foregroundStyle(.white)
             .padding(14)
         }
-        .overlay(alignment: isKeeping ? .topLeading : .topTrailing) {
+        .overlay(alignment: movesRight ? .topLeading : .topTrailing) {
             Label(title, systemImage: symbol)
                 .font(.title3.bold())
                 .foregroundStyle(.white)
@@ -185,11 +220,11 @@ struct SwipeCard: View {
                 let isFlick = abs(distance) > 24 && abs(prediction) > width * 0.48 && distance.sign == prediction.sign
 
                 guard
-                    abs(distance) >= 80 || isFlick
+                    abs(distance) >= threshold || isFlick
                 else { return }
 
                 if !isVerticalDrag {
-                    swipeAction(distance > 0 ? .keep : .trash)
+                    swipeAction(.getChoice(isRight: distance > 0, isReversed: isReversed))
                 } else if distance < 0 {
                     favoriteAction()
                 } else if canSkip {

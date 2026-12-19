@@ -19,6 +19,7 @@ struct SettingsView: View {
 
     @EnvironmentObject private var subscriptions: SubscriptionStore
     @State private var isManagingSubscriptions = false
+    @State private var isTourPresented = false
 
     @EnvironmentObject private var library: PhotosLibraryViewModel
     @AppStorage("cleanerTheme") private var theme = CleanerTheme.purple
@@ -52,6 +53,8 @@ struct SettingsView: View {
 
                     Appearance
                     Photos
+                    SettingsReviewPreferences()
+                        .environmentObject(viewModel)
                     About
                 }
                 .padding(.horizontal, 20)
@@ -68,6 +71,9 @@ struct SettingsView: View {
                         .labelStyle(.iconOnly)
                         .tint(theme.color)
                 }
+            }
+            .fullScreenCover(isPresented: $isTourPresented) {
+                OnboardingView(isReplay: true)
             }
             .manageSubscriptionsSheet(isPresented: $isManagingSubscriptions)
             .onChange(of: isManagingSubscriptions) {
@@ -101,18 +107,8 @@ struct SettingsView: View {
 
             if UIApplication.shared.supportsAlternateIcons {
                 SettingsDivider()
-                Menu {
-                    ForEach(CleanerTheme.allCases) { option in
-                        Button(option.rawValue, systemImage: icon == option.rawValue ? "checkmark" : "app") {
-                            changeIcon(option)
-                        }
-                    }
-                } label: {
-                    SettingsRow(symbol: "app.badge.fill", color: .indigo, title: "App icon",
-                                value: icon, accessory: "chevron.up.chevron.down")
-                }
-                .buttonStyle(.plain)
-                .disabled(isChangingIcon)
+                SettingsIconPicker(icon: icon, changeIconAction: changeIcon)
+                    .disabled(isChangingIcon)
             }
 
             SettingsDivider()
@@ -136,6 +132,11 @@ struct SettingsView: View {
 
             SettingsDivider()
             SettingsToggle(symbol: "trash.fill", color: .orange, title: "Confirm deletion", isOn: $shouldConfirmDelete)
+
+            SettingsDivider()
+            SettingsToggle(symbol: "icloud.and.arrow.down.fill", color: .blue, title: "Scan iCloud originals",
+                           detail: "Allow scans to download missing originals. This can use mobile data and storage.",
+                           isOn: $library.isCloudScanEnabled)
         }
     }
 
@@ -143,6 +144,12 @@ struct SettingsView: View {
     private var About: some View {
         VStack(spacing: 16) {
             SettingsGlassGroup(title: "Support & about") {
+                Button { isTourPresented = true } label: {
+                    SettingsRow(symbol: "play.rectangle.fill", color: theme.color, title: "Feature tour")
+                }
+                .accessibilityIdentifier("settings-tour")
+
+                SettingsDivider()
                 Button(action: viewModel.showSupportMail) {
                     SettingsRow(symbol: "envelope.fill", color: .teal, title: "Support")
                 }
@@ -153,12 +160,12 @@ struct SettingsView: View {
                 }
 
                 SettingsDivider()
-                Button { viewModel.openURL(urlString: "https://google.com") } label: {
+                Button { viewModel.openURL(urlString: ReleaseConfiguration.terms.absoluteString) } label: {
                     SettingsRow(symbol: "doc.text.fill", color: .indigo, title: "Terms of Use", accessory: "arrow.up.right")
                 }
 
                 SettingsDivider()
-                Button { viewModel.openURL(urlString: "https://google.com") } label: {
+                Button { viewModel.openURL(urlString: ReleaseConfiguration.privacy.absoluteString) } label: {
                     SettingsRow(symbol: "hand.raised.fill", color: .purple, title: "Privacy Policy", accessory: "arrow.up.right")
                 }
             }

@@ -1,0 +1,8 @@
+"%lld left today" = "Осталось на сегодня — %lld";
+"%lld of %lld today" = "Сегодня %lld из %lld";
+"%lld reviewed today. Daily goal %lld." = "Просмотрено сегодня — %lld. Цель на день — %lld.";
+"%lld/%lld" = "%lld/%lld";
+"Daily goal reached" = "Цель достигнута";
+"Quick Clean" = "Быстрая очистка";
+"See how many items you’ve reviewed today." = "Узнайте, сколько файлов вы просмотрели сегодня.";
+"Today" = "Сегодня";

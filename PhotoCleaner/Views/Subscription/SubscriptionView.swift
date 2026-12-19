@@ -47,7 +47,10 @@ struct SubscriptionView: View {
             .padding(.horizontal, 22)
         }
         .background { PhotoCleanerBackground() }
-        .onAppear { hasAppeared = true }
+        .onAppear {
+            if !hasAppeared { ProductMetrics.record(.paywallShown) }
+            hasAppeared = true
+        }
         .onReceive(store.messages) { message = $0 }
         .alert("PhotoCleaner Pro", isPresented: Binding(
             get: { message != nil },
@@ -118,7 +121,7 @@ struct SubscriptionView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Label("Find duplicates and similar shots", systemImage: "square.on.square")
                 Label("Sort photos with unlimited swipes", systemImage: "rectangle.stack.fill")
-                Label("Review every item before deleting", systemImage: "checkmark.shield.fill")
+                Label("Compress photos and videos", systemImage: "arrow.down.right.and.arrow.up.left")
             }
             .labelStyle(SubscriptionBenefitStyle())
             .font(.subheadline.weight(.medium))
@@ -156,7 +159,7 @@ struct SubscriptionView: View {
                             SubscriptionRow(
                                 title: option.plan.title,
                                 price: option.price,
-                                badge: option.trial ?? option.savings.map { "Save \($0)%" },
+                                badge: option.trial ?? option.savings.map { String(localized: "Save \($0)%") },
                                 isSelected: isSelected
                             )
                         }
@@ -203,8 +206,8 @@ struct SubscriptionView: View {
             }
 
             HStack(spacing: 24) {
-                Link("Terms of Use", destination: URL(string: "https://google.com")!)
-                Link("Privacy Policy", destination: URL(string: "https://google.com")!)
+                Link("Terms of Use", destination: ReleaseConfiguration.terms)
+                Link("Privacy Policy", destination: ReleaseConfiguration.privacy)
             }
             .font(.footnote.weight(.medium))
             .foregroundStyle(theme.light)
@@ -217,9 +220,9 @@ struct SubscriptionView: View {
      */
 
     private func getBillingText(_ option: SubscriptionOption) -> String {
-        let billing = option.trial.map { "\($0), then \(option.price)." } ?? "\(option.price)."
-        let savings = option.savings.map { " Save \($0)% vs. monthly." } ?? ""
-        return "\(billing)\(savings)\nAuto-renews until canceled."
+        let billing = option.trial.map { String(localized: "\($0), then \(option.price).") } ?? "\(option.price)."
+        let savings = option.savings.map { String(localized: " Save \($0)% vs. monthly.") } ?? ""
+        return String(localized: "\(billing)\(savings)\nAuto-renews until canceled.")
     }
 }
 

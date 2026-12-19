@@ -4,6 +4,7 @@ import WidgetKit
 struct ProgressEntry: TimelineEntry {
     let date: Date
     let count: Int
+    var goal: Int = 20
 }
 
 struct ProgressProvider: TimelineProvider {
@@ -23,19 +24,20 @@ struct ProgressProvider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<ProgressEntry>) -> Void) {
         let entry = current()
         let midnight = Calendar.current.dateInterval(of: .day, for: entry.date)?.end ?? entry.date.addingTimeInterval(3600)
-        completion(Timeline(entries: [entry, ProgressEntry(date: midnight, count: 0)], policy: .after(midnight)))
+        completion(Timeline(entries: [entry, ProgressEntry(date: midnight, count: 0, goal: entry.goal)], policy: .after(midnight)))
     }
 
     private func current() -> ProgressEntry {
         let now = Date.now
         guard
             let parent = Bundle.main.object(forInfoDictionaryKey: "ParentBundleIdentifier") as? String,
-            let defaults = UserDefaults(suiteName: "group.\(parent)"),
-            let updated = defaults.object(forKey: "updated") as? Date,
-            Calendar.current.isDate(updated, inSameDayAs: now)
+            let defaults = UserDefaults(suiteName: "group.\(parent)")
         else { return ProgressEntry(date: now, count: 0) }
 
-        return ProgressEntry(date: now, count: defaults.integer(forKey: "reviewed"))
+        let goal = defaults.object(forKey: "goal") as? Int ?? 20
+        let updated = defaults.object(forKey: "updated") as? Date ?? .distantPast
+        let count = Calendar.current.isDate(updated, inSameDayAs: now) ? defaults.integer(forKey: "reviewed") : 0
+        return ProgressEntry(date: now, count: count, goal: max(1, goal))
     }
 }
 
@@ -53,16 +55,46 @@ struct ProgressWidgetView: View {
      */
 
     var body: some View {
+        Group {
+            switch family {
+            case .accessoryCircular:
+                Gauge(value: Double(min(entry.count, entry.goal)), in: 0...Double(entry.goal)) {
+                    Image(systemName: "photo.stack")
+                } currentValueLabel: {
+                    Text(entry.count, format: .number)
+                }
+                .gaugeStyle(.accessoryCircular)
+            case .accessoryRectangular:
+                VStack(alignment: .leading, spacing: 5) {
+                    Label("Quick Clean", systemImage: "sparkles")
+                        .font(.headline)
+                    ProgressView(value: Double(min(entry.count, entry.goal)), total: Double(entry.goal))
+                    Text("\(entry.count) of \(entry.goal) today")
+                        .font(.caption)
+                }
+            default:
+                HomeWidget
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(entry.count) reviewed today. Daily goal \(entry.goal).")
+        .containerBackground(for: .widget) {
+            LinearGradient(colors: [Color(red: 0.28, green: 0.13, blue: 0.5), .black], startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
+    }
+
+    @ViewBuilder
+    private var HomeWidget: some View {
         HStack(spacing: 16) {
             VStack {
                 ZStack {
                     Circle().stroke(.white.opacity(0.18), lineWidth: 9)
                     Circle()
-                        .trim(from: 0, to: min(1, Double(entry.count) / 20))
+                        .trim(from: 0, to: min(1, Double(entry.count) / Double(entry.goal)))
                         .stroke(.linearGradient(colors: [.pink, .purple, .cyan], startPoint: .top, endPoint: .bottom),
                                 style: StrokeStyle(lineWidth: 9, lineCap: .round))
                         .rotationEffect(.degrees(-90))
-                    Text("\(entry.count)/20")
+                    Text("\(entry.count)/\(entry.goal)")
                         .font(.system(.headline, design: .rounded, weight: .heavy))
                         .minimumScaleFactor(0.6)
                         .lineLimit(1)
@@ -80,17 +112,12 @@ struct ProgressWidgetView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Label("Quick Clean", systemImage: "bolt.fill")
                         .font(.headline)
-                    Text(entry.count >= 20 ? "Daily goal reached" : "\(20 - entry.count) left today")
+                    Text(entry.count >= entry.goal ? "Daily goal reached" : "\(entry.goal - entry.count) left today")
                         .font(.subheadline)
                 }
             }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(entry.count) reviewed today. Daily goal 20.")
         .foregroundStyle(.white)
-        .containerBackground(for: .widget) {
-            LinearGradient(colors: [Color(red: 0.28, green: 0.13, blue: 0.5), .black], startPoint: .topLeading, endPoint: .bottomTrailing)
-        }
     }
 }
 
@@ -107,6 +134,6 @@ struct CleanerWidget: Widget {
         }
         .configurationDisplayName("Quick Clean")
         .description("See how many items you’ve reviewed today.")
-        .supportedFamilies([.systemSmall, .systemMedium])
+        .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular])
     }
 }

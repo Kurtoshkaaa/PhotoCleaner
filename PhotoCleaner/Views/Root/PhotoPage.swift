@@ -8,6 +8,8 @@ struct PhotoPage<Content: View>: View {
      */
 
     let title: LocalizedStringKey
+    var isHeaderVisible = true
+    var glow: Color?
     @ViewBuilder let content: Content
 
     @EnvironmentObject private var navigation: RootViewModel
@@ -24,31 +26,9 @@ struct PhotoPage<Content: View>: View {
             /*
              */
 
-            HStack(spacing: 9) {
-                Image(.splashLogo)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 46, height: 46)
-                    .accessibilityHidden(true)
-
-                Text(title)
-                    .font(.system(.title, design: .rounded, weight: .heavy))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.45)
-                    .accessibilityAddTraits(.isHeader)
-
-                Spacer(minLength: 0)
-
-                Button("Settings", systemImage: "gearshape.fill") {
-                    navigation.isSettingsPresented = true
-                }
-                .labelStyle(.iconOnly)
-                .foregroundStyle(.white)
-                .photoControlStyle()
-                .buttonBorderShape(.circle)
-                .controlSize(.large)
+            if isHeaderVisible {
+                Header
             }
-            .padding(.top, 6)
 
             /*
              */
@@ -71,7 +51,43 @@ struct PhotoPage<Content: View>: View {
         }
         .padding(.horizontal, 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background { PhotoCleanerBackground() }
+        .background {
+            PhotoCleanerBackground()
+            if let glow {
+                EllipticalGradient(colors: [glow, .clear], center: .center, endRadiusFraction: 0.85)
+                    .ignoresSafeArea()
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var Header: some View {
+        HStack(spacing: 9) {
+            Image(.splashLogo)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 46, height: 46)
+                .accessibilityHidden(true)
+
+            Text(title)
+                .font(.system(.title, design: .rounded, weight: .heavy))
+                .lineLimit(1)
+                .minimumScaleFactor(0.45)
+                .accessibilityAddTraits(.isHeader)
+
+            Spacer(minLength: 0)
+
+            Button("Settings", systemImage: "gearshape.fill") {
+                navigation.isSettingsPresented = true
+            }
+            .labelStyle(.iconOnly)
+            .foregroundStyle(.white)
+            .photoControlStyle()
+            .buttonBorderShape(.circle)
+            .controlSize(.large)
+        }
+        .padding(.top, 6)
     }
 
     /*

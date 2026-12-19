@@ -47,7 +47,7 @@ struct PhotosLibraryView: View {
                     } else {
                         Picker("Show", selection: $grouping) {
                             ForEach(Grouping.allCases, id: \.self) { option in
-                                Text(option.rawValue).tag(option)
+                                Text(LocalizedStringKey(option.rawValue)).tag(option)
                             }
                         }
                         .pickerStyle(.menu)

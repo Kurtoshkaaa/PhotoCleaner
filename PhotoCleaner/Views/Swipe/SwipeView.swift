@@ -11,6 +11,9 @@ struct SwipeView: View {
     @Environment(\.dynamicTypeSize) private var sizeText
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
 
+    @AppStorage("swipeReversed") private var isReversed = false
+    @AppStorage("swipeHaptic") private var haptic = SwipeHaptic.medium
+    @State private var isTimerPaused = false
     @State private var photoPreview: PhotoItem?
     @State private var isSummaryVisible = false
     @State private var isChoosingSession = false
@@ -19,6 +22,58 @@ struct SwipeView: View {
     @Environment(\.cleanerTheme) private var theme
     @State private var idsReady = Set<String>()
     @State private var decision: SwipeSession.Decision?
+    @State private var undoOrigin: SwipeSession.Decision?
+    @State private var isShowingHistory = false
+    @State private var isFocusMode = false
+    @State private var accents: [String: Color] = [:]
+    @State private var feedback: SwipeCard.Feedback?
+
+    private var isFocused: Bool { isFocusMode && !library.photosVisible.isEmpty }
+
+    private var canRunTimer: Bool {
+        guard
+            navigation.sectionSelected == .swipe,
+            !navigation.isSettingsPresented,
+            !isShowingHistory,
+            !isChoosingSession,
+            !library.isFavoriting,
+            photoPreview == nil,
+            photoDetails == nil,
+            let identifier = session.idsVisible.first
+        else { return false }
+
+        return idsReady.contains(identifier)
+    }
+
+    private var photoAccent: Color? {
+        guard
+            let identifier = session.idsVisible.first
+        else { return nil }
+
+        return accents[identifier] ?? theme.color
+    }
+
+    private var photoGlow: Color? {
+        guard
+            let photoAccent
+        else { return nil }
+
+        let strength = feedback?.strength ?? 0
+        return photoAccent
+            .mix(with: feedback?.tint ?? photoAccent, by: strength * 0.88)
+            .opacity(0.38 + strength * 0.34)
+    }
+
+    private var undoTransition: AnyTransition {
+        guard
+            !isMotionReduced,
+            let undoOrigin
+        else { return .opacity }
+
+        return .move(edge: undoOrigin.goesRight(isReversed: isReversed) ? .trailing : .leading)
+            .combined(with: .scale(scale: 0.94, anchor: .bottom))
+            .combined(with: .opacity)
+    }
 
     private var session: SwipeSession {
         library.session
@@ -29,7 +84,7 @@ struct SwipeView: View {
      */
 
     var body: some View {
-        PhotoPage(title: "Swipe") {
+        PhotoPage(title: "Swipe", isHeaderVisible: !isFocused, glow: photoGlow) {
             if library.photos.isEmpty {
                 ContentUnavailableView("No photos yet", systemImage: "photo.stack", description: Text("Photos you add to your library will appear here."))
             } else if let photo = library.photosVisible.first {
@@ -39,7 +94,17 @@ struct SwipeView: View {
                  */
 
                 Color.clear
-                    .overlay { CardStack }
+                    .overlay { CardStack.disabled(isTimerPaused) }
+                    .overlay {
+                        if isTimerPaused {
+                            Button("Resume", systemImage: "play.fill") { isTimerPaused = false }
+                                .photoControlStyle()
+                                .controlSize(.large)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .background(.black.opacity(0.7), in: .rect(cornerRadius: 30))
+                        }
+                    }
+                    .transition(.asymmetric(insertion: undoTransition, removal: .identity))
                     .task(id: photo.id) { await library.measureIfNeeded(photo) }
                     .padding(.bottom, 12)
 
@@ -47,25 +112,26 @@ struct SwipeView: View {
                  */
 
                 PhotoDecisionBar {
-                    Button("Trash", systemImage: "trash.fill") {
-                        swipe(.trash, photo: photo)
-                    }
-                    .buttonStyle(PhotoActionStyle(isDestructive: true))
-                    .disabled(!idsReady.contains(photo.id))
-
+                    decisionButton(.getChoice(isRight: false, isReversed: isReversed), photo: photo)
                     UndoButton
-
-                    Button("Keep", systemImage: "checkmark") {
-                        swipe(.keep, photo: photo)
-                    }
-                    .buttonStyle(PhotoActionStyle())
+                    decisionButton(.getChoice(isRight: true, isReversed: isReversed), photo: photo)
                 }
-                .allowsHitTesting(decision == nil)
+                .disabled(isTimerPaused)
+                .allowsHitTesting(decision == nil && undoOrigin == nil)
                 .padding(.top, 6)
                 .padding(.bottom, 18)
             } else {
                 SessionSummary
             }
+        }
+        .toolbarVisibility(isFocused ? .hidden : .automatic, for: .tabBar)
+        .animation(isMotionReduced ? nil : .easeInOut(duration: 0.24), value: photoAccent)
+        .onChange(of: session.batch?.timerID) { isTimerPaused = false }
+        .onChange(of: session.idsVisible.first) {
+            feedback = nil
+        }
+        .sheet(isPresented: $isShowingHistory) {
+            SwipeHistoryView()
         }
         .sheet(isPresented: $isChoosingSession) {
             SessionPicker()
@@ -76,7 +142,7 @@ struct SwipeView: View {
         .fullScreenCover(item: $photoPreview) { photo in
             PhotoPreview(photo: photo, isSwipe: true, isZoomed: isZoomed)
         }
-        .sensoryFeedback(.impact(weight: .light), trigger: session.countReviewed)
+        .sensoryFeedback(trigger: session.countReviewed) { _, _ in haptic.impact }
     }
 
     @ViewBuilder
@@ -87,6 +153,11 @@ struct SwipeView: View {
                 let isCurrent = item.id == photos.first?.id
                 SwipeCard(
                     photo: item,
+                    isFocused: isFocused,
+                    isReversed: isReversed,
+                    haptic: haptic,
+                    accent: $accents[item.id],
+                    updateFeedbackAction: { feedback = $0 },
                     isCurrent: isCurrent,
                     isRevealed: isCurrent || decision != nil,
                     isReady: idsReady.contains(item.id),
@@ -103,6 +174,8 @@ struct SwipeView: View {
                     swipeAction: { swipe($0, photo: item) }
                 )
                 .zIndex(isCurrent ? 1 : 0)
+                .transition(.asymmetric(insertion: undoTransition, removal: .identity))
+                .allowsHitTesting(undoOrigin == nil)
             }
         }
     }
@@ -114,63 +187,116 @@ struct SwipeView: View {
     @ViewBuilder
     private var ProgressHeader: some View {
         VStack(spacing: 10) {
-            HStack {
-                Button(session.title, systemImage: "line.3.horizontal.decrease") {
-                    isChoosingSession = true
+            HStack(spacing: 6) {
+                if isFocused {
+                    Button("Exit focus mode", systemImage: "xmark", action: toggleFocus)
+                        .labelStyle(.iconOnly)
+                        .photoControlStyle()
+                        .controlSize(.large)
+                        .buttonBorderShape(.circle)
+                } else {
+                    Button(session.timeRemaining == nil ? session.title : String(localized: "Modes"), systemImage: "line.3.horizontal.decrease") {
+                        isChoosingSession = true
+                    }
+                    .photoControlStyle()
+                    .lineLimit(1)
                 }
-                .photoControlStyle()
-                .lineLimit(1)
-                .disabled(decision != nil)
 
                 Spacer(minLength: 0)
 
-                if !sizeText.isAccessibilitySize {
+                if let timerID = session.batch?.timerID {
+                    SwipeTimerButton(timerID: timerID, canRun: canRunTimer, isPaused: $isTimerPaused)
+                        .id(timerID)
+                } else if isFocused {
+                    Text("\(session.countReviewed) / \(session.ids.count)")
+                        .font(.subheadline.bold())
+                        .monospacedDigit()
+                        .accessibilityLabel("\(session.countReviewed) of \(session.ids.count) reviewed")
+                } else if !sizeText.isAccessibilitySize {
                     UpcomingPhotos
                 }
 
-                if let item = library.photosVisible.first {
-                    Menu {
-                        Button("Favorite and keep", systemImage: "heart.fill") { library.favorite(item) }
-                        Button("Move to end", systemImage: "arrow.down.to.line") { library.skip(item.id) }
-                            .disabled(!session.canSkip)
-                        Button("Details", systemImage: "info.circle") { photoDetails = item }
-                    } label: {
-                        Image(systemName: "ellipsis").frame(width: 44, height: 44)
+                if isFocused {
+                    Spacer(minLength: 0)
+                } else {
+                    Button("Decision history", systemImage: "clock.arrow.circlepath") {
+                        isShowingHistory = true
                     }
-                    .accessibilityLabel("Photo actions")
-                    .disabled(decision != nil)
+                    .labelStyle(.iconOnly)
+                    .photoControlStyle()
+                    .controlSize(.large)
+                    .buttonBorderShape(.circle)
+                    .disabled(session.idsHistory.isEmpty)
                 }
+
+                PhotoMenu
             }
+            .disabled(decision != nil || undoOrigin != nil)
+            .padding(.top, isFocused ? 6 : 0)
 
-            HStack(spacing: 14) {
-                ViewThatFits(in: .horizontal) {
-                    Text("\(session.countReviewed) of \(session.ids.count) reviewed")
-                    Text("\(session.countReviewed)/\(session.ids.count)")
-                }
-                .foregroundStyle(.secondary)
-                .accessibilityLabel("\(session.countReviewed) of \(session.ids.count) reviewed")
-
-                Spacer(minLength: 0)
-
-                Label("\(library.volumeMarked.title)", systemImage: "trash.fill")
-                    .foregroundStyle(PhotoCleanerStyle.pink)
-                    .accessibilityLabel("\(session.idsMarked.count) in trash, \(library.volumeMarked.title)")
-
-                Label("\(session.countKept)", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(theme.light)
-                    .accessibilityLabel("\(session.countKept) kept")
+            if !isFocused {
+                DecisionCounts
             }
-            .font(sizeText.isAccessibilitySize ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
-            .lineLimit(1)
-            .minimumScaleFactor(0.5)
-            .monospacedDigit()
-            .contentTransition(.numericText())
 
             ProgressView(value: Double(session.countReviewed), total: Double(session.ids.count))
                 .tint(theme.light)
                 .accessibilityHidden(true)
         }
         .animation(isMotionReduced ? nil : .snappy(duration: 0.24), value: session.countReviewed)
+    }
+
+    @ViewBuilder
+    private var PhotoMenu: some View {
+        if let item = library.photosVisible.first {
+            Menu {
+                Button(isFocused ? "Exit focus mode" : "Focus mode", systemImage: "viewfinder", action: toggleFocus)
+                if isFocused {
+                    Button("Decision history", systemImage: "clock.arrow.circlepath") {
+                        isShowingHistory = true
+                    }
+                    .disabled(session.idsHistory.isEmpty)
+                }
+
+                Divider()
+                Button("Favorite and keep", systemImage: "heart.fill") { library.favorite(item) }
+                    .disabled(isTimerPaused)
+                Button("Move to end", systemImage: "arrow.down.to.line") { library.skip(item.id) }
+                    .disabled(!session.canSkip || isTimerPaused)
+                Button("Details", systemImage: "info.circle") { photoDetails = item }
+            } label: {
+                Label("Photo actions", systemImage: "ellipsis")
+                    .labelStyle(.iconOnly)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var DecisionCounts: some View {
+        HStack(spacing: 14) {
+            ViewThatFits(in: .horizontal) {
+                Text("\(session.countReviewed) of \(session.ids.count) reviewed")
+                Text("\(session.countReviewed)/\(session.ids.count)")
+            }
+            .foregroundStyle(.secondary)
+            .accessibilityLabel("\(session.countReviewed) of \(session.ids.count) reviewed")
+
+            Spacer(minLength: 0)
+
+            Label("\(library.volumeMarked.title)", systemImage: "trash.fill")
+                .foregroundStyle(PhotoCleanerStyle.pink)
+                .accessibilityLabel("\(session.idsMarked.count) in trash, \(library.volumeMarked.title)")
+
+            Label("\(session.countKept)", systemImage: "checkmark.circle.fill")
+                .foregroundStyle(theme.light)
+                .accessibilityLabel("\(session.countKept) kept")
+        }
+        .font(sizeText.isAccessibilitySize ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
+        .lineLimit(1)
+        .minimumScaleFactor(0.5)
+        .monospacedDigit()
+        .contentTransition(.numericText())
     }
 
     @ViewBuilder
@@ -191,8 +317,19 @@ struct SwipeView: View {
     }
 
     @ViewBuilder
+    private func decisionButton(_ choice: SwipeSession.Decision, photo: PhotoItem) -> some View {
+        let isKeeping = choice == .keep
+        Button(isKeeping ? "Keep" : "Trash", systemImage: isKeeping ? "checkmark" : "trash.fill") {
+            swipe(choice, photo: photo)
+        }
+        .buttonStyle(PhotoActionStyle(isDestructive: !isKeeping))
+        .modifier(SwipeButtonFeedback(decision: choice, feedback: feedback))
+        .disabled(!isKeeping && !idsReady.contains(photo.id))
+    }
+
+    @ViewBuilder
     private var UndoButton: some View {
-        Button("Undo last swipe", systemImage: "arrow.uturn.backward", action: library.undo)
+        Button("Undo last swipe", systemImage: "arrow.uturn.backward", action: undoSwipe)
             .foregroundStyle(.white)
             .labelStyle(.iconOnly)
             .photoControlStyle()
@@ -217,7 +354,7 @@ struct SwipeView: View {
                     .font(.headline)
                     .foregroundStyle(theme.light)
 
-                Text(session.ids.isEmpty ? "Nothing to swipe" : "All caught up!")
+                Text(session.isTimeUp ? "Time’s up!" : session.ids.isEmpty ? "Nothing to swipe" : "All caught up!")
                     .font(.system(.largeTitle, design: .rounded, weight: .bold))
 
                 if session.ids.isEmpty {
@@ -243,6 +380,16 @@ struct SwipeView: View {
                         .buttonStyle(PhotoActionStyle())
                 }
 
+                if
+                    session.isTimeUp,
+                    session.countReviewed < session.ids.count
+                {
+                    Button("Another minute", systemImage: "timer") {
+                        library.startTimedSession(session.ids.filter { !session.isReviewed($0) })
+                    }
+                    .buttonStyle(PhotoActionStyle())
+                }
+
                 if !session.idsMarked.isEmpty {
                     Button("Review trash", systemImage: "trash", action: navigation.showReview)
                         .buttonStyle(PhotoActionStyle())
@@ -254,14 +401,25 @@ struct SwipeView: View {
                 .photoControlStyle()
                 .controlSize(.large)
 
+                if !session.idsHistory.isEmpty {
+                    Button("Decision history", systemImage: "clock.arrow.circlepath") {
+                        isShowingHistory = true
+                    }
+                    .photoControlStyle()
+                    .controlSize(.large)
+                }
+
                 if session.countKept > 0 {
                     Button("Start over", systemImage: "arrow.clockwise", action: library.startOver)
                         .photoControlStyle()
                         .controlSize(.large)
                 }
 
-                if session.canUndo {
-                    Button("Undo last swipe", systemImage: "arrow.uturn.backward", action: library.undo)
+                if
+                    session.canUndo,
+                    !session.isTimeUp
+                {
+                    Button("Undo last swipe", systemImage: "arrow.uturn.backward", action: undoSwipe)
                         .photoControlStyle()
                         .controlSize(.large)
                 }
@@ -273,13 +431,34 @@ struct SwipeView: View {
         .onAppear { isSummaryVisible = true }
         .onDisappear { isSummaryVisible = false }
         .sensoryFeedback(.success, trigger: isSummaryVisible) { _, visible in
-            visible && session.isQuick && !session.ids.isEmpty
+            visible && haptic != .off && (session.isQuick || session.isTimeUp) && !session.ids.isEmpty
         }
     }
 
     /*
      MARK: - Actions
      */
+
+    private func undoSwipe() {
+        guard
+            decision == nil,
+            undoOrigin == nil,
+            let last = session.undoDecision
+        else { return }
+
+        withAnimation(isMotionReduced ? .linear(duration: 0.12) : .spring(duration: 0.36, bounce: 0.13)) {
+            undoOrigin = last
+            library.undo()
+        } completion: {
+            undoOrigin = nil
+        }
+    }
+
+    private func toggleFocus() {
+        withAnimation(isMotionReduced ? nil : .snappy(duration: 0.28)) {
+            isFocusMode.toggle()
+        }
+    }
 
     private func setReady(_ isReady: Bool, for id: String) {
         if isReady {
@@ -292,6 +471,7 @@ struct SwipeView: View {
     private func swipe(_ choice: SwipeSession.Decision, photo: PhotoItem) {
         guard
             decision == nil,
+            undoOrigin == nil,
             choice == .keep || idsReady.contains(photo.id)
         else { return }
 

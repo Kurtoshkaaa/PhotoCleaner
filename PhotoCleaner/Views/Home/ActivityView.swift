@@ -9,6 +9,7 @@ struct ActivityView: View {
     let progress: ReviewActivity
     @Environment(\.dismiss) private var dismiss
     @Environment(\.cleanerTheme) private var theme
+    @AppStorage("dailyReviewGoal") private var dailyGoal = 20
     @State private var month = Date.now
 
     private let calendar = Calendar.current
@@ -31,7 +32,7 @@ struct ActivityView: View {
                     CalendarGrid
                     Text("Achievements").font(.title2.bold())
                     achievement("First steps", goal: 1, count: progress.total)
-                    achievement("Daily 20", goal: 20, count: progress.today)
+                    achievement("Daily goal", goal: dailyGoal, count: progress.today)
                     achievement("Three in a row", goal: 3, count: progress.streak)
                     achievement("Century", goal: 100, count: progress.total)
                 }
@@ -74,7 +75,7 @@ struct ActivityView: View {
                             .font(.caption.bold())
                             .frame(maxWidth: .infinity)
                             .aspectRatio(1, contentMode: .fit)
-                            .background(theme.color.opacity(count == 0 ? 0 : count < 20 ? 0.45 : 1), in: .circle)
+                            .background(theme.color.opacity(count == 0 ? 0 : count < dailyGoal ? 0.45 : 1), in: .circle)
                             .accessibilityLabel("\(date.formatted(date: .long, time: .omitted)), \(count) reviewed")
                     }
                 }
@@ -88,7 +89,7 @@ struct ActivityView: View {
      MARK: - Helpers
      */
 
-    private func achievement(_ title: String, goal: Int, count: Int) -> some View {
+    private func achievement(_ title: LocalizedStringKey, goal: Int, count: Int) -> some View {
         HStack {
             Label(title, systemImage: count >= goal ? "medal.fill" : "lock.fill")
                 .foregroundStyle(count >= goal ? Color.yellow : Color.secondary)

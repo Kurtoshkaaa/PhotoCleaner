@@ -1,3 +1,4 @@
+import StoreKit
 import SwiftUI
 
 struct CleanupSummary: View {
@@ -8,9 +9,19 @@ struct CleanupSummary: View {
 
     let result: CleanupResult
     @EnvironmentObject private var navigation: RootViewModel
+    @EnvironmentObject private var library: PhotosLibraryViewModel
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @Environment(\.dynamicTypeSize) private var sizeText
+    @Environment(\.cleanerTheme) private var theme
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.requestReview) private var requestReview
+    @AppStorage("dailyReviewGoal") private var dailyGoal = 20
+    @AppStorage("cleanupCountCompleted") private var cleanupCount = 0
+    @AppStorage("cleanupReviewVersion") private var reviewVersion = ""
     @State private var hasAppeared = false
+    @State private var isSharing = false
+
+    private var progress: ReviewActivity { library.session.progress }
 
     /*
      MARK: - Body
@@ -18,52 +29,194 @@ struct CleanupSummary: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 18) {
-                Image(.onboardingImageStep3)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: 180)
-                    .scaleEffect(isMotionReduced || hasAppeared ? 1 : 0.85)
-                    .animation(.spring(duration: 0.45), value: hasAppeared)
-                    .accessibilityHidden(true)
-
-                Text("Cleanup complete")
-                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
-                Text("\(result.kept + result.count) reviewed · \(result.count) deleted")
-                Text("Deleted files · \(result.volume.title)")
-                    .font(.headline)
+            VStack(spacing: 14) {
+                Header
+                Statistics
 
                 if
                     let before = result.before,
                     let after = result.after
                 {
-                    let layout = sizeText.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 18))
-                    layout {
-                        StorageRing(snapshot: after, initial: before)
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Available space").bold()
-                            Text("Before  \(before.free.fileSizeTitle)")
-                            Text("Now  \(after.free.fileSizeTitle)")
-                        }
-                        .font(.subheadline)
-                    }
-                    .padding()
-                    .photoGlass(in: .rect(cornerRadius: 24))
+                    storage(before: before, after: after)
                 }
-                Text("Photos keeps items in Recently Deleted. Free space may change later.")
-                    .foregroundStyle(.secondary)
-                    .font(.subheadline)
+
+                Text("Items stay in Recently Deleted. Free space may update later.")
+                    .foregroundStyle(PhotoCleanerStyle.secondaryText)
+                    .font(.footnote)
+
+                /*
+                 */
+
                 Button("Back to Home", systemImage: "house.fill") {
                     navigation.sectionSelected = .home
                 }
                 .buttonStyle(PhotoActionStyle())
-                Button("Continue swiping", action: navigation.showSwipe)
-                    .photoControlStyle()
+
+                let layout = sizeText.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
+                layout {
+                    Button("Keep swiping", systemImage: "rectangle.stack", action: navigation.showSwipe)
+                    Button("Share result", systemImage: "square.and.arrow.up") { isSharing = true }
+                        .accessibilityIdentifier("cleanup-share")
+                }
+                .font(.subheadline.bold())
+                .photoControlStyle()
             }
             .multilineTextAlignment(.center)
-            .padding(.vertical)
+            .padding(.vertical, 8)
         }
         .defaultScrollAnchor(.center, for: .alignment)
-        .onAppear { hasAppeared = true }
+        .scrollBounceBehavior(.basedOnSize)
+        .task { await finishCleanup() }
+        .sheet(isPresented: $isSharing) {
+            CleanupSharePreview(deleted: result.count, volume: result.volume.title, reviewed: progress.today)
+        }
+    }
+
+    @ViewBuilder
+    private var Header: some View {
+        VStack(spacing: 8) {
+            Image(.splashLogo)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 68, height: 68)
+                .scaleEffect(isMotionReduced || hasAppeared ? 1 : 0.8)
+                .animation(isMotionReduced ? nil : .spring(duration: 0.5), value: hasAppeared)
+                .accessibilityHidden(true)
+
+            Text("Cleanup complete")
+                .font(.system(.title, design: .rounded, weight: .heavy))
+                .accessibilityAddTraits(.isHeader)
+
+            if result.volume.bytes > 0 {
+                Text("Deleted files · \(result.volume.title)")
+                    .font(.headline)
+                    .foregroundStyle(theme.light)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .overlay {
+            if !isMotionReduced {
+                CleanupConfetti(progress: hasAppeared ? 1 : 0)
+                    .animation(.linear(duration: 1.45), value: hasAppeared)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var Statistics: some View {
+        VStack(spacing: 14) {
+            let layout = sizeText.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout())
+            layout {
+                statistic(progress.today, title: "Seen today", color: .white)
+                statistic(result.kept, title: "Kept in set", color: theme.light)
+                statistic(result.count, title: "Deleted", color: PhotoCleanerStyle.pink)
+            }
+
+            if progress.total > 0 {
+                Divider()
+                Achievement
+                    .font(.subheadline.bold())
+                    .foregroundStyle(.yellow)
+                    .opacity(hasAppeared ? 1 : 0)
+                    .animation(isMotionReduced ? nil : .easeOut(duration: 0.4).delay(0.4), value: hasAppeared)
+            }
+        }
+        .padding(14)
+        .photoGlass(in: .rect(cornerRadius: 26))
+    }
+
+    @ViewBuilder
+    private var Achievement: some View {
+        if progress.today >= dailyGoal {
+            Label("Daily goal reached", systemImage: "trophy.fill")
+        } else if progress.streak >= 3 {
+            Label("\(progress.streak) day streak", systemImage: "flame.fill")
+        } else if progress.total >= 100 {
+            Label("Century · 100 reviewed", systemImage: "medal.fill")
+        } else {
+            Label("First steps", systemImage: "medal.fill")
+        }
+    }
+
+    @ViewBuilder
+    private func statistic(_ count: Int, title: LocalizedStringKey, color: Color) -> some View {
+        VStack(spacing: 4) {
+            Text(count, format: .number)
+                .font(.system(.title2, design: .rounded, weight: .bold))
+                .foregroundStyle(color)
+                .monospacedDigit()
+            Text(title).font(.footnote).foregroundStyle(PhotoCleanerStyle.secondaryText)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func storage(before: StorageSnapshot, after: StorageSnapshot) -> some View {
+        let layout = sizeText.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 14)) : AnyLayout(HStackLayout(spacing: 18))
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Free space on this device", systemImage: "internaldrive")
+                .font(.subheadline.bold())
+            layout {
+                storageBar("Before", snapshot: before, color: .white.opacity(0.65))
+                storageBar("Now", snapshot: after, color: theme.light)
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .padding(16)
+        .photoGlass(in: .rect(cornerRadius: 26))
+    }
+
+    @ViewBuilder
+    private func storageBar(_ title: LocalizedStringKey, snapshot: StorageSnapshot, color: Color) -> some View {
+        let fraction = Double(snapshot.free) / Double(max(1, snapshot.total))
+        VStack(spacing: 5) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.footnote)
+                    .foregroundStyle(PhotoCleanerStyle.secondaryText)
+                Text(snapshot.free.fileSizeTitle)
+                    .font(.system(.headline, design: .rounded, weight: .bold))
+                    .monospacedDigit()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            ProgressView(value: hasAppeared ? min(1, max(0, fraction)) : 0)
+                .tint(color)
+                .animation(isMotionReduced ? nil : .easeOut(duration: 0.85), value: hasAppeared)
+                .accessibilityHidden(true)
+        }
+    }
+
+    /*
+     MARK: - Actions
+     */
+
+    private func finishCleanup() async {
+        guard
+            !hasAppeared,
+            result.count > 0
+        else { return }
+
+        hasAppeared = true
+        cleanupCount += 1
+        guard
+            cleanupCount >= 2,
+            let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+            !version.isEmpty,
+            version != reviewVersion
+        else { return }
+
+        try? await Task.sleep(for: .seconds(2))
+        guard
+            !Task.isCancelled,
+            scenePhase == .active,
+            !isSharing
+        else { return }
+
+        reviewVersion = version
+        requestReview()
     }
 }

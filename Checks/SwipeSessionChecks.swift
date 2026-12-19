@@ -56,8 +56,14 @@ struct SwipeSessionChecks {
         var restored = try JSONDecoder().decode(SwipeSession.self, from: legacy)
         restored.updatePhotos(photos, all: all, protected: [first])
         precondition(restored.idsMarked.isEmpty && restored.countKept == 1)
+        precondition(restored.idsHistory == [second] && restored.undoDecision == .keep)
         restored.undo()
-        precondition(restored.idsVisible.first == second && !restored.canUndo)
+        precondition(restored.idsVisible.first == second && !restored.canUndo && restored.idsHistory.isEmpty)
+
+        try checkDecisionHistory(photos)
+        try checkDuplicateProtection()
+        try checkTimedSession(photos)
+        checkSwipePreferences(photos)
 
         var activity = ReviewActivity()
         let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: .now)!
@@ -67,6 +73,135 @@ struct SwipeSessionChecks {
         precondition(activity.streak == 2 && activity.total == 3 && activity.today == 1)
         activity.undo(third)
         precondition(activity.streak == 1 && activity.total == 2)
-        print("Passed Quick Clean, skip, undo, restoration, cross-session review, favorites and daily activity")
+        print("Passed Quick Clean, skip, undo, restoration, decision history, duplicate protection, cross-session review, timing, preferences, favorites and daily activity")
+    }
+
+    private static func checkDuplicateProtection() throws {
+        let photos = ["first", "copy", "other", "manual"]
+        let all = Set(photos)
+        let versions = Dictionary(uniqueKeysWithValues: photos.enumerated().map {
+            ($0.element, Date(timeIntervalSinceReferenceDate: Double($0.offset)))
+        })
+        var session = SwipeSession()
+        session.updatePhotos(photos, all: all, protected: [])
+        session.review(["other"], decision: .trash)
+        let groups = [["first", "copy", "other"]]
+        let selected: Set<String> = ["copy", "manual"]
+        precondition(session.getDuplicateMatches(for: ["copy"], removing: ["copy", "first"], groups: groups, versions: versions) == nil)
+        precondition(session.getDuplicateMatches(for: ["manual"], removing: selected, groups: groups, versions: versions) == nil)
+        precondition(session.getDuplicateMatches(for: ["copy"], removing: selected, groups: groups, versions: [:]) == nil)
+        precondition(session.getDuplicateMatches(for: ["other"], removing: ["other"], groups: groups, versions: versions) == nil)
+        let matches = session.getDuplicateMatches(for: ["copy"], removing: selected, groups: groups, versions: versions)!
+        precondition(matches["copy"]?.survivorID == "first")
+        precondition(matches["copy"]?.isCurrent("copy") { versions[$0] } == true)
+        session.queueForReview(selected, matches: matches)
+        let saved = try JSONEncoder().encode(session)
+        session = try JSONDecoder().decode(SwipeSession.self, from: saved)
+        session.updatePhotos(photos, all: all, protected: [])
+        precondition(session.idsMarked == ["copy", "manual", "other"])
+        precondition(session.getStaleCopies { versions[$0] }.isEmpty)
+        for identifier in ["first", "copy"] {
+            var changed = versions
+            changed[identifier] = nil
+            precondition(session.getStaleCopies { changed[$0] } == ["copy"])
+            changed[identifier] = Date.now
+            precondition(session.getStaleCopies { changed[$0] } == ["copy"])
+        }
+        var kept = session
+        kept.review(["copy"], decision: .keep)
+        precondition(kept.getStaleCopies { _ in nil }.isEmpty)
+        precondition(kept.getDuplicateMatches(for: ["copy"], removing: selected, groups: groups, versions: versions) == nil)
+        var protected = session
+        protected.updatePhotos(photos, all: all, protected: ["copy"])
+        precondition(protected.getStaleCopies { _ in nil }.isEmpty)
+        precondition(protected.getDuplicateMatches(for: ["copy"], removing: selected, groups: groups, versions: versions) == nil)
+        var deleted = session
+        deleted.updatePhotos(["first"], all: ["first"], protected: [])
+        precondition(deleted.idsMarked.isEmpty && deleted.getStaleCopies { _ in nil }.isEmpty)
+        session.startOver()
+        session.review(["first"], decision: .trash)
+        let stale = session.getStaleCopies { versions[$0] }
+        precondition(stale == ["copy"])
+        session.clearStaleCopies(stale)
+        precondition(session.idsMarked == ["manual", "other", "first"] && session.countMarked == 3)
+        precondition(session.idsVisible == ["copy"] && !session.idsHistory.contains("copy"))
+    }
+
+    private static func checkTimedSession(_ photos: [String]) throws {
+        var session = SwipeSession()
+        let all = Set(photos)
+        session.updatePhotos(photos, all: all, protected: [])
+        session.start(.init(title: "60 Seconds", ids: photos, isQuick: false, isTimed: true))
+        let timerID = session.batch?.timerID
+        precondition(session.timeRemaining == 60 && timerID != nil)
+        session.swipe(photos[0], decision: .keep)
+        session.updateTimeRemaining(37.25)
+        let data = try JSONEncoder().encode(session)
+        var saved = try JSONDecoder().decode(SwipeSession.self, from: data)
+        saved.updatePhotos(photos, all: all, protected: [])
+        precondition(saved.timeRemaining == 37.25 && saved.batch?.timerID == timerID)
+        saved.updateTimeRemaining(40)
+        precondition(saved.timeRemaining == 37.25)
+        saved.updateTimeRemaining(-1)
+        saved.swipe(photos[1], decision: .trash)
+        precondition(saved.isTimeUp && saved.idsVisible.isEmpty && saved.idsUpcoming.isEmpty)
+        precondition(saved.idsKept == [photos[0]] && saved.idsMarked.isEmpty)
+        saved.start(nil)
+        saved.updateTimeRemaining(0)
+        precondition(saved.timeRemaining == nil && saved.idsVisible.first == photos[1])
+    }
+
+    private static func checkSwipePreferences(_ photos: [String]) {
+        var session = SwipeSession()
+        session.updatePhotos(photos, all: Set(photos), protected: [])
+        precondition(session.getNextQuick(count: 10).count == 10)
+        precondition(session.getNextQuick(count: 15).count == 20)
+        precondition(session.getNextQuick(count: 50).count == photos.count)
+        session.start(.init(title: "Quick Clean", ids: session.getNextQuick(count: 10), isQuick: true))
+        precondition(session.getNextQuick(count: 30).count == 10)
+        for reversed in [false, true] {
+            let keep = SwipeSession.Decision.getChoice(isRight: !reversed, isReversed: reversed)
+            let trash = SwipeSession.Decision.getChoice(isRight: reversed, isReversed: reversed)
+            precondition(keep == .keep && keep.goesRight(isReversed: reversed) == !reversed)
+            precondition(trash == .trash && trash.goesRight(isReversed: reversed) == reversed)
+        }
+    }
+
+    private static func checkDecisionHistory(_ photos: [String]) throws {
+        let all = Set(photos)
+        let first = photos[0]
+        let second = photos[1]
+        var session = SwipeSession()
+        session.updatePhotos(photos, all: all, protected: [])
+        for identifier in photos {
+            session.swipe(identifier, decision: .keep)
+        }
+        precondition(session.idsHistory == photos && session.undoDecision == .keep)
+        session.review([first], decision: .trash)
+        precondition(session.countKept == 25 && session.countMarked == 1)
+        precondition(session.progress.today == 26 && session.idsHistory == photos)
+        session.undo()
+        precondition(session.idsHistory == Array(photos.dropLast()) && session.countReviewed == 25)
+        session.start(.init(title: "Pair", ids: [first, second], isQuick: false))
+        precondition(!session.canUndo && session.idsHistory.count == 25)
+
+        let data = try JSONEncoder().encode(session)
+        var saved = try JSONDecoder().decode(SwipeSession.self, from: data)
+        saved.updatePhotos(photos, all: all, protected: [])
+        precondition(saved.idsHistory == session.idsHistory)
+        saved.review([first, second], decision: .trash)
+        saved.updatePhotos(photos, all: all.subtracting([first]), protected: [second])
+        precondition(!saved.idsHistory.contains(first) && !saved.idsHistory.contains(second))
+        precondition(saved.idsMarked.isEmpty)
+        saved.start(nil)
+        saved.startOver()
+        precondition(saved.idsHistory.isEmpty)
+
+        let legacy = Data(#"{"idsKept":["photo-2","photo-3"],"idsMarked":["photo-1"],"history":["photo-3","photo-1"]}"#.utf8)
+        var restored = try JSONDecoder().decode(SwipeSession.self, from: legacy)
+        restored.updatePhotos(photos, all: all, protected: [])
+        precondition(restored.idsHistory == [second, photos[2], first] && restored.undoDecision == .trash)
+        restored.undo()
+        precondition(restored.idsHistory == [second, photos[2]] && restored.undoDecision == .keep)
     }
 }

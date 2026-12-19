@@ -1,111 +1,127 @@
-//
-//  OnboardingState.swift
-//  PhotoCleaner
-//
-//  Created by Alexey Kurto on 24.09.25.
-//
-
-import SwiftUI
-import RealmSwift
 import Combine
 import Photos
+import RealmSwift
+import SwiftUI
 
 enum OnboardingState: Int, CaseIterable {
-    case welcome = 1,
-         permissions,
-         final
-    
-    var title: String {
+    case smartClean = 1
+    case swiping
+    case compression
+    case permissions
+
+    /*
+     MARK: - Properties
+     */
+
+    var feature: LocalizedStringKey {
         switch self {
-        case .welcome:
-            return "Keep the good ones"
-        case .permissions:
-            return "Choose your photos"
-        case .final:
-            return "Ready to swipe"
+        case .smartClean: "Smart Clean"
+        case .swiping: "Quick Clean"
+        case .compression: "Compression"
+        case .permissions: "Photo access"
         }
     }
 
-    var description: String {
+    var symbol: String {
         switch self {
-        case .welcome:
-            return "Swipe right to keep a photo or left to send it to the review list."
-        case .permissions:
-            return "Give PhotoCleaner access to your whole library or just the photos you want to sort."
-        case .final:
-            return "Changed your mind? Undo the last swipe or open Review to rescue a photo before deleting."
+        case .smartClean: "sparkles"
+        case .swiping: "rectangle.portrait.on.rectangle.portrait.angled.fill"
+        case .compression: "arrow.down.right.and.arrow.up.left"
+        case .permissions: "checkmark.shield.fill"
         }
     }
 
-    var buttonTitle: String {
+    var title: LocalizedStringKey {
         switch self {
-        case .welcome:
-            return "Continue"
-        case .permissions:
-            return "Choose access"
-        case .final:
-            return SubscriptionConfiguration.isPaywallEnabled ? "Continue" : "Start swiping"
+        case .smartClean: "Make room for new photos"
+        case .swiping: "Sort photos with a swipe"
+        case .compression: "Shrink photos and videos"
+        case .permissions: "You choose what goes"
         }
     }
-    
-    var imageName: String {
+
+    /*
+     MARK: - Helpers
+     */
+
+    func getDescription(isReversed: Bool, isReplay: Bool) -> LocalizedStringKey {
         switch self {
-        case .welcome:
-            return "OnboardingImageStep1"
+        case .smartClean:
+            "Compare similar shots side by side. PhotoCleaner suggests the best one and finds exact duplicates."
+        case .swiping:
+            isReversed
+                ? "Swipe left to keep or right for the trash. Try it on these samples, then undo with the arrow."
+                : "Swipe right to keep or left for the trash. Try it on these samples, then undo with the arrow."
+        case .compression:
+            "Compare the smaller copy with the original before saving. You can keep both versions."
         case .permissions:
-            return "OnboardingImageStep2"
-        case .final:
-            return "OnboardingImageStep3"
+            isReplay
+                ? "Photos are analyzed on this device. Review the trash and restore any photo before confirming deletion."
+                : "Choose your entire library or just a few photos. PhotoCleaner checks them on your device and asks before deleting."
+        }
+    }
+
+    func getButtonTitle(isReplay: Bool) -> LocalizedStringKey {
+        switch self {
+        case .smartClean: "Try swiping"
+        case .swiping, .compression: "Continue"
+        case .permissions: isReplay ? "Done" : "Choose access"
         }
     }
 }
 
 @MainActor
 final class OnboardingViewModel: ObservableObject {
-    
+
     /*
      MARK: - Properties
      */
 
-    @Published private(set) var state: OnboardingState = .welcome
+    @Published private(set) var state: OnboardingState = .smartClean
     @Published private(set) var isRequestingAccess = false
 
     /*
      MARK: - Actions
      */
 
-    func updateState() {
-        switch state {
-        case .welcome:
-            state = .permissions
-        case .permissions:
-            requestPhotoAccess()
-        case .final:
-            finishOnboarding()
-        }
+    func goBack() {
+        guard
+            !isRequestingAccess,
+            let previous = OnboardingState(rawValue: state.rawValue - 1)
+        else { return }
+
+        state = previous
     }
 
-    private func requestPhotoAccess() {
+    func updateState() {
         guard
             !isRequestingAccess
         else { return }
 
+        switch state {
+        case .smartClean: state = .swiping
+        case .swiping: state = .compression
+        case .compression: state = .permissions
+        case .permissions: requestPhotoAccess()
+        }
+    }
+
+    private func requestPhotoAccess() {
         isRequestingAccess = true
         Task {
-            let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+            _ = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
             isRequestingAccess = false
-            switch status {
-            case .authorized, .limited:
-                state = .final
-            default:
-                finishOnboarding()
-            }
+            finishOnboarding()
         }
     }
 
     private func finishOnboarding() {
-        try? Settings.current.realm?.safeWrite {
-            Settings.current.isOnboardingCompleted = true
+        let settings = Settings.current
+        try? settings.realm?.safeWrite {
+            settings.isOnboardingCompleted = true
+        }
+        if settings.isOnboardingCompleted {
+            ProductMetrics.record(.onboardingCompleted)
         }
     }
 }

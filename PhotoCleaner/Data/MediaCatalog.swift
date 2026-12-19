@@ -16,6 +16,7 @@ nonisolated enum CollectionKind: String, CaseIterable, Identifiable {
     case photos = "All photos"
 
     var id: String { rawValue }
+    var title: String { String(localized: String.LocalizationValue(rawValue)) }
     var needsScan: Bool { self == .similar || self == .duplicates || self == .blurry }
     var isGrouped: Bool { self == .similar || self == .duplicates }
 
@@ -128,23 +129,44 @@ nonisolated struct MediaCatalog {
             MediaSection(id: "y\(date.timeIntervalSince1970)", title: date.formatted(.dateTime.year()), items: yearsMap[date] ?? [])
         }
         if !undated.isEmpty {
-            let other = MediaSection(id: "undated", title: "Unknown date", items: undated)
+            let other = MediaSection(id: "undated", title: String(localized: "Unknown date"), items: undated)
             months.append(other)
             years.append(other)
         }
-        if let scan {
-            groups[.duplicates] = getGroups(scan.duplicates)
-            groups[.similar] = getGroups(scan.similar)
-            collections[.duplicates] = groups[.duplicates]?.flatMap(\.items)
-            collections[.similar] = groups[.similar]?.flatMap(\.items)
-            collections[.blurry] = scan.blurry.compactMap { byID[$0] }
-        }
+        if let scan { applyMatches(scan) }
         volumes = collections.mapValues(MediaVolume.init)
     }
 
     /*
      MARK: - Helpers
      */
+
+    // Grouping and the size index change while scanning. Reuse the date indexes
+    // and albums instead of fetching the entire Photos library for every preview.
+    @concurrent
+    func applyingPreview(_ scan: ScanResult) async -> Self {
+        var result = self
+        for (identifier, bytes) in scan.sizes {
+            result.byID[identifier]?.bytes = bytes
+        }
+        result.applyMatches(scan)
+        result.collections[.large] = collections[.videos, default: []]
+            .compactMap { result.byID[$0.id] }
+            .filter { ($0.bytes ?? 0) >= 50_000_000 }
+            .sorted { ($0.bytes ?? 0) > ($1.bytes ?? 0) }
+        for kind in [CollectionKind.similar, .duplicates, .blurry, .large] {
+            result.volumes[kind] = MediaVolume(result.collections[kind, default: []])
+        }
+        return result
+    }
+
+    private mutating func applyMatches(_ scan: ScanResult) {
+        groups[.duplicates] = getGroups(scan.duplicates)
+        groups[.similar] = getGroups(scan.similar)
+        collections[.duplicates] = groups[.duplicates]?.flatMap(\.items)
+        collections[.similar] = groups[.similar]?.flatMap(\.items)
+        collections[.blurry] = scan.blurry.compactMap { byID[$0] }
+    }
 
     func getGroups(_ groups: [[String]]) -> [MediaSection] {
         groups.compactMap { identifiers in
@@ -168,7 +190,7 @@ nonisolated struct MediaCatalog {
             let assets = PHAsset.fetchAssets(in: collection, options: nil)
             let members = (0..<assets.count).compactMap { index[assets.object(at: $0).localIdentifier] }
             if !members.isEmpty {
-                result.append(MediaSection(id: collection.localIdentifier, title: collection.localizedTitle ?? "Album", items: members))
+                result.append(MediaSection(id: collection.localIdentifier, title: collection.localizedTitle ?? String(localized: "Album"), items: members))
             }
         }
         return result

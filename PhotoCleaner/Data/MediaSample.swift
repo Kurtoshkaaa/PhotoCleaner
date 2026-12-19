@@ -2,15 +2,25 @@ import CoreGraphics
 import Foundation
 import Photos
 
-nonisolated struct MediaSample {
+nonisolated struct MediaSample: Codable {
 
     /*
      MARK: - Properties
      */
 
+    enum Eyes: String, Codable {
+        case unknown, open, closed
+    }
+
     let id: String
     let date: Date?
     let score: Double
+    let sharpness: Double
+    let exposure: Double
+    let pixels: Int
+    var eyes: Eyes?
+
+    var scoreAdjusted: Double { score - (eyes == .closed ? 0.55 : 0) }
     let isBlurry: Bool
     let signature: UInt64
     let tones: [UInt8]
@@ -51,6 +61,9 @@ nonisolated struct MediaSample {
         let sharpness = energy / (126 * 126)
         let exposure = 1 - abs(sum / (126 * 126) - 128) / 128
         let megapixels = Double(item.asset.pixelWidth * item.asset.pixelHeight) / 1_000_000
+        self.sharpness = sharpness
+        self.exposure = exposure
+        self.pixels = item.asset.pixelWidth * item.asset.pixelHeight
         self.id = item.id
         self.date = item.asset.creationDate
         self.signature = signature
@@ -63,6 +76,30 @@ nonisolated struct MediaSample {
     /*
      MARK: - Helpers
      */
+
+    // Only explain a comparative advantage actually measured for this group.
+    func recommendation(comparedTo others: ArraySlice<Self>) -> String? {
+        guard
+            !others.isEmpty
+        else { return nil }
+
+        if
+            eyes == .open,
+            others.contains(where: { $0.eyes == .closed })
+        {
+            return "Eyes appear open"
+        }
+        if others.allSatisfy({ sharpness > $0.sharpness * 1.1 }) {
+            return "Sharper"
+        }
+        if others.allSatisfy({ pixels > $0.pixels }) {
+            return "Higher resolution"
+        }
+        if others.allSatisfy({ exposure > $0.exposure + 0.1 }) {
+            return "Balanced exposure"
+        }
+        return nil
+    }
 
     private static func grayPixels(_ image: CGImage, side: Int) -> [UInt8]? {
         guard

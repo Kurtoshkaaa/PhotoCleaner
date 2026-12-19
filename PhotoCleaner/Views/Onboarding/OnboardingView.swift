@@ -6,64 +6,149 @@ struct OnboardingView: View {
      MARK: - Properties
      */
 
+    var isReplay = false
     @StateObject private var viewModel = OnboardingViewModel()
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.cleanerTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var sizeText
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
-    @State private var stepReady: OnboardingState = .welcome
+    @AppStorage("swipeReversed") private var isReversed = false
+    @State private var stepReady: OnboardingState = .smartClean
+    @State private var scrollPosition = ScrollPosition(edge: .top)
+
+    private var canAdvance: Bool { stepReady == viewModel.state && !viewModel.isRequestingAccess }
 
     /*
      MARK: - Body
      */
 
     var body: some View {
-        VStack(spacing: 20) {
-            ScrollView {
-                VStack(spacing: 18) {
-                    Artwork
+        VStack(spacing: 16) {
+            Header
 
-                    layers(alignment: .top) { step in
-                        Text(step.title)
-                            .font(.system(.largeTitle, design: .rounded, weight: .heavy))
-                            .accessibilityAddTraits(.isHeader)
-                    }
+            GeometryReader { geometry in
+                ScrollView {
+                    VStack(spacing: 26) {
+                        if sizeText.isAccessibilitySize { Introduction }
 
-                    layers(alignment: .top) { step in
-                        Text(step.description)
-                            .font(.body)
-                            .foregroundStyle(.secondary)
-                            .lineSpacing(3)
+                        Artwork
+                            .frame(maxWidth: min(360, max(260, geometry.size.height * 0.6)))
+
+                        if !sizeText.isAccessibilitySize { Introduction }
                     }
-                    .padding(.horizontal, 8)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
                 }
-                .frame(maxWidth: .infinity)
-                .multilineTextAlignment(.center)
+                .scrollPosition($scrollPosition)
+                .defaultScrollAnchor(.center, for: .alignment)
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollIndicators(.hidden)
+                .onChange(of: viewModel.state) {
+                    scrollPosition.scrollTo(edge: .top)
+                }
             }
-            .defaultScrollAnchor(.center, for: .alignment)
-            .scrollBounceBehavior(.basedOnSize)
 
             /*
              */
 
             ProgressIndicator
-
-            Button(action: continueOnboarding) {
-                layers { step in
-                    HStack {
-                        Text(step.buttonTitle)
-                        Image(systemName: "arrow.right")
-                            .accessibilityHidden(true)
-                    }
-                }
-            }
-            .accessibilityLabel(viewModel.state.buttonTitle)
-            .buttonStyle(PhotoActionStyle())
-            .allowsHitTesting(stepReady == viewModel.state && !viewModel.isRequestingAccess)
-            .padding(.bottom, 16)
+            ContinueButton
         }
         .padding(.horizontal, 24)
         .background { PhotoCleanerBackground() }
+        .onAppear {
+            if !isReplay { ProductMetrics.record(.onboardingStarted) }
+        }
         .task(id: viewModel.state) {
             await waitForTransition()
         }
+    }
+
+    @ViewBuilder
+    private var Header: some View {
+        ZStack {
+            layers { step in
+                Label(step.feature, systemImage: step.symbol)
+                    .font(.system(.subheadline, design: .rounded, weight: .bold))
+                    .foregroundStyle(theme.light)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, 50)
+
+            HStack {
+                if viewModel.state != .smartClean {
+                    headerButton("Back", symbol: "chevron.left", tapAction: viewModel.goBack)
+                        .accessibilityIdentifier("onboarding-back")
+                        .allowsHitTesting(canAdvance)
+                } else {
+                    Color.clear.frame(width: 44, height: 44)
+                }
+
+                Spacer()
+                if isReplay {
+                    headerButton("Close", symbol: "xmark") { dismiss() }
+                }
+            }
+        }
+        .padding(.top, 6)
+    }
+
+    @ViewBuilder
+    private func headerButton(_ title: LocalizedStringKey, symbol: String, tapAction: @escaping () -> Void) -> some View {
+        Button(action: tapAction) {
+            Image(systemName: symbol)
+                .font(.headline.bold())
+                .frame(width: 44, height: 44)
+                .photoGlass(in: .circle, isInteractive: true)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+    }
+
+    @ViewBuilder
+    private var Introduction: some View {
+        layers(alignment: .top) { step in
+            introduction(step)
+        }
+    }
+
+    @ViewBuilder
+    private func introduction(_ step: OnboardingState) -> some View {
+        VStack(spacing: 14) {
+            Text(step.title)
+                .font(.system(.largeTitle, design: .rounded, weight: .heavy))
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+
+            Text(step.getDescription(isReversed: isReversed, isReplay: isReplay))
+                .font(.body)
+                .foregroundStyle(PhotoCleanerStyle.secondaryText)
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 6)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 470)
+    }
+
+    @ViewBuilder
+    private var ContinueButton: some View {
+        Button(action: continueOnboarding) {
+            layers { step in
+                HStack {
+                    Text(step.getButtonTitle(isReplay: isReplay))
+                    Image(systemName: isReplay && step == .permissions ? "checkmark" : "arrow.right")
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+        .accessibilityLabel(viewModel.state.getButtonTitle(isReplay: isReplay))
+        .accessibilityIdentifier("onboarding-next-\(viewModel.state.rawValue)")
+        .buttonStyle(PhotoActionStyle())
+        .allowsHitTesting(canAdvance)
+        .frame(maxWidth: 470)
+        .padding(.bottom, 16)
     }
 
     @ViewBuilder
@@ -83,27 +168,38 @@ struct OnboardingView: View {
     @ViewBuilder
     private var Artwork: some View {
         Color.clear
-            .aspectRatio(1.1, contentMode: .fit)
-            .frame(maxWidth: 360)
+            .aspectRatio(sizeText.isAccessibilitySize ? 0.8 : 1.1, contentMode: .fit)
+            .background {
+                EllipticalGradient(colors: [theme.color.opacity(0.35), .clear], endRadiusFraction: 0.5)
+                    .scaleEffect(1.36)
+            }
             .overlay {
                 layers { step in
-                    let hasAppeared = step.rawValue <= viewModel.state.rawValue
-                    Image(step.imageName)
-                        .resizable()
-                        .scaledToFit()
-                        .scaleEffect(isMotionReduced || hasAppeared ? 1 : 0.95)
-                        .animation(isMotionReduced ? nil : OnboardingMotion.scaleIn, value: hasAppeared)
+                    let isActive = step == viewModel.state
+                    Group {
+                        switch step {
+                        case .smartClean, .permissions:
+                            Image(step == .smartClean ? .onboardingImageStep3 : .onboardingImageStep2)
+                                .resizable()
+                                .scaledToFit()
+                                .accessibilityHidden(true)
+                        case .swiping:
+                            PracticeDeck()
+                        case .compression:
+                            CompressionExample()
+                        }
+                    }
+                    .scaleEffect(isMotionReduced || isActive ? 1 : 0.95)
+                    .animation(isMotionReduced ? nil : OnboardingMotion.scaleIn, value: isActive)
                 }
             }
-            .padding(.bottom, 18)
-            .accessibilityHidden(true)
     }
 
     /*
      MARK: - Helpers
      */
 
-    // Each stack measures all three steps so only opacity changes during a transition.
+    // Measure all pages together so changing the copy never moves the artwork or controls.
     @ViewBuilder
     private func layers<Content: View>(
         alignment: Alignment = .center,
@@ -116,6 +212,7 @@ struct OnboardingView: View {
                 content(step)
                     .opacity(isActive ? 1 : 0)
                     .animation(isMotionReduced ? nil : animation, value: isActive)
+                    .allowsHitTesting(isActive)
                     .accessibilityHidden(!isActive)
             }
         }
@@ -127,11 +224,17 @@ struct OnboardingView: View {
 
     private func continueOnboarding() {
         guard
-            stepReady == viewModel.state,
-            !viewModel.isRequestingAccess
+            canAdvance
         else { return }
 
-        viewModel.updateState()
+        if
+            isReplay,
+            viewModel.state == .permissions
+        {
+            dismiss()
+        } else {
+            viewModel.updateState()
+        }
     }
 
     private func waitForTransition() async {

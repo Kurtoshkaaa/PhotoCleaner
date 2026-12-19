@@ -73,6 +73,60 @@ final class SubscriptionUITests: XCTestCase {
         XCTAssertTrue(purchase.waitForExistence(timeout: 10))
     }
 
+    func testTemporaryAccessOpensEveryTabWithoutPurchase() throws {
+        let close = app.buttons["subscription-close"]
+        close.tap()
+        let tabs = app.tabBars.firstMatch
+        XCTAssertTrue(tabs.waitForExistence(timeout: 8))
+
+        for title in ["Library", "Swipe", "Review", "Home"] {
+            let tab = tabs.buttons[title].firstMatch
+            XCTAssertTrue(tab.waitForExistence(timeout: 5), "Missing tab \(title)")
+            tab.tap()
+            XCTAssertTrue(tab.wait(for: \.isSelected, toEqual: true, timeout: 5))
+            XCTAssertFalse(close.exists)
+        }
+        XCTAssertTrue(session.allTransactions().isEmpty)
+    }
+
+    func testReplayTourKeepsTemporaryAccess() throws {
+        app.buttons["subscription-close"].tap()
+        let settings = app.buttons["Settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 8))
+        settings.tap()
+        let tour = app.buttons["settings-tour"].firstMatch
+        XCTAssertTrue(tour.waitForExistence(timeout: 5))
+        tour.tap()
+
+        advanceTour(step: 1)
+        let keep = app.buttons["practice-keep"]
+        XCTAssertTrue(keep.waitForExistence(timeout: 4))
+        keep.tap()
+        let undo = app.buttons["practice-undo"]
+        XCTAssertTrue(undo.isEnabled)
+        undo.tap()
+        XCTAssertFalse(undo.isEnabled)
+        advanceTour(step: 2)
+
+        let example = app.segmentedControls["compression-example"].firstMatch
+        XCTAssertTrue(example.waitForExistence(timeout: 4))
+        let photo = example.buttons.element(boundBy: 0)
+        photo.tap()
+        XCTAssertTrue(photo.isSelected)
+        advanceTour(step: 3)
+        let back = app.buttons["onboarding-back"]
+        XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        back.tap()
+        XCTAssertTrue(photo.waitForExistence(timeout: 4))
+        XCTAssertTrue(photo.isSelected)
+        advanceTour(step: 3)
+        advanceTour(step: 4)
+
+        XCTAssertTrue(tour.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["subscription-close"].exists)
+        XCTAssertTrue(session.allTransactions().isEmpty)
+    }
+
     func testCatalogFailureAndManualRetry() async throws {
         app.terminate()
         try await session.setSimulatedError(.generic(.unknown), forAPI: .loadProducts)
@@ -183,18 +237,22 @@ final class SubscriptionUITests: XCTestCase {
             let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
             let tracking = system.buttons["kTCCServiceUserTracking-deny-button"].firstMatch
             if tracking.exists { tracking.tap() }
-            let welcome = app.buttons["Continue"].firstMatch
-            if welcome.waitForExistence(timeout: 3) {
-                welcome.tap()
-                let access = app.buttons["Choose access"]
-                XCTAssertTrue(access.waitForExistence(timeout: 5))
-                access.tap()
+            if app.buttons["onboarding-next-1"].waitForExistence(timeout: 3) {
+                for step in 1...4 {
+                    advanceTour(step: step)
+                }
                 let decline = system.buttons["kTCCServicePhotos-deny-button"].firstMatch
                 if decline.waitForExistence(timeout: 2) { decline.tap() }
-                if welcome.exists { welcome.tap() }
             }
         }
         assertCatalogAvailable()
+    }
+
+    private func advanceTour(step: Int) {
+        let button = app.buttons["onboarding-next-\(step)"]
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        button.tap()
     }
 
     private func assertCatalogAvailable() {

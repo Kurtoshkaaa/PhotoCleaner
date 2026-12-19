@@ -24,6 +24,9 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
             if session.idsMarked != oldValue.idsMarked {
                 volumeMarked = MediaVolume(session.idsMarked.compactMap(getItem))
             }
+            if session.idsMarked != oldValue.idsMarked || session.idsKept != oldValue.idsKept {
+                updateSmartClean()
+            }
             saveProgress()
         }
     }
@@ -35,11 +38,21 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
     @Published private(set) var catalog = MediaCatalog()
     @Published private(set) var scan: ScanResult?
     @Published private(set) var scanProgress: Double?
+    @Published private(set) var scanSecondsRemaining: Int?
+    @Published private(set) var scanCountProcessed = 0
+    @Published private(set) var isScanPaused = UserDefaults.standard.bool(forKey: "photoCleanerPendingScan")
+    @Published var isCloudScanEnabled = UserDefaults.standard.bool(forKey: "photoCleanerCloudScanEnabled") {
+        didSet {
+            UserDefaults.standard.set(isCloudScanEnabled, forKey: "photoCleanerCloudScanEnabled")
+            if oldValue != isCloudScanEnabled { stopScan() }
+        }
+    }
     @Published var messageError: String?
     @Published var isProtectingFavorites = UserDefaults.standard.object(forKey: "protectFavorites") as? Bool ?? true {
         didSet {
             UserDefaults.standard.set(isProtectingFavorites, forKey: "protectFavorites")
             rebuildSession()
+            updateSmartClean()
         }
     }
 
@@ -48,6 +61,8 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
     private var taskRefresh: Task<Void, Never>?
     private var taskSave: Task<Void, Never>?
     private var taskScan: Task<Void, Never>?
+    private var shouldResumeScan = false
+    private var isScanSuspended = false
     private var hasLoadedSession = false
 
     var photosVisible: [PhotoItem] {
@@ -61,6 +76,8 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
     }
 
     private(set) var volumeMarked = MediaVolume([])
+    @Published private(set) var smartClean = SmartCleanPlan()
+    private var taskSmartClean: Task<Void, Never>?
 
     /*
      MARK: - Init
@@ -72,6 +89,7 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
     }
 
     deinit {
+        taskScan?.cancel()
         PHPhotoLibrary.shared().unregisterChangeObserver(self)
     }
 
@@ -80,20 +98,28 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
      */
 
     func refresh() {
+        isScanSuspended = false
         guard
             !isDeleting,
             !isFavoriting
         else { return }
 
         taskRefresh?.cancel()
+        if scanProgress != nil {
+            stopScan()
+            shouldResumeScan = true
+        }
+        let interrupted = isScanPaused
+        let priorScan = taskScan
         taskRefresh = Task { [weak self] in
+            if interrupted { await priorScan?.value }
             let current = PHPhotoLibrary.authorizationStatus(for: .readWrite)
             let status = current == .notDetermined
                 ? await PHPhotoLibrary.requestAuthorization(for: .readWrite)
                 : current
             let hasAccess = status == .authorized || status == .limited
             let saved = self?.hasLoadedSession == false && hasAccess ? await self?.store.load() : nil
-            let snapshot = hasAccess ? await MediaLibrarySnapshot.fetch() : nil
+            let snapshot = hasAccess ? await MediaLibrarySnapshot.fetch(restoreInterruptedScan: interrupted) : nil
             guard
                 !Task.isCancelled,
                 let self
@@ -105,12 +131,27 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
                     if let saved { session = saved }
                     hasLoadedSession = true
                 }
+                if scanProgress != nil {
+                    stopScan()
+                    shouldResumeScan = true
+                }
                 apply(snapshot)
+                scanCountProcessed = snapshot.scan?.versions.count ?? 0
+                if photos.isEmpty {
+                    resetScan()
+                } else if shouldResumeScan {
+                    startScan()
+                }
             } else {
-                stopScan()
+                resetScan()
                 photos = []
                 catalog = MediaCatalog()
-                scan = nil
+                resetSmartClean()
+                await MediaLibrarySnapshot.clearScan()
+                guard
+                    !Task.isCancelled
+                else { return }
+
             }
             isLoading = false
             saveProgress()
@@ -158,9 +199,17 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
         session.start(.init(title: "Quick Clean", ids: ids, isQuick: true))
     }
 
-    func startCollection(_ title: String, items: [PhotoItem]) {
+    func startTimedSession(_ identifiers: [String]) {
+        session.start(.init(title: "60 Seconds", ids: identifiers, isQuick: false, isTimed: true))
+    }
+
+    func updateTimeRemaining(_ seconds: Double) {
+        session.updateTimeRemaining(seconds)
+    }
+
+    func startCollection(_ title: String, items: [PhotoItem], titleKey: String? = nil) {
         let ids = items.filter { !isProtected($0) }.map(\.id)
-        session.start(.init(title: title, ids: ids, isQuick: false))
+        session.start(.init(title: title, ids: ids, isQuick: false, titleKey: titleKey))
     }
 
     func showAll() {
@@ -244,19 +293,33 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
         }
     }
 
+    /*
+     MARK: - Scan
+     */
+
     func startScan() {
         guard
             !photos.isEmpty,
+            !isScanSuspended,
             scanProgress == nil
         else { return }
 
         let source = photos
+        let allowsCloud = isCloudScanEnabled
+        let priorScan = taskScan
+        shouldResumeScan = false
+        isScanPaused = false
+        UserDefaults.standard.set(true, forKey: "photoCleanerPendingScan")
         scanProgress = 0
         taskScan = Task { [weak self] in
+            // A rapid pause/resume must wait for the last checkpoint to reach disk.
+            await priorScan?.value
             do {
-                let result = try await MediaScan.analyze(source) { [weak self] progress in
-                    if !Task.isCancelled { self?.scanProgress = progress }
+                try Task.checkCancellation()
+                let result = try await MediaScan.analyze(source, allowsCloud: allowsCloud) { [weak self] update in
+                    await self?.applyScanUpdate(update)
                 }
+                try Task.checkCancellation()
                 let snapshot = try await MediaLibrarySnapshot.apply(scan: result, to: source)
                 try Task.checkCancellation()
                 guard
@@ -264,14 +327,19 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
                 else { return }
 
                 scanProgress = nil
+                scanSecondsRemaining = nil
+                taskScan = nil
                 if result.isCurrent(for: photos) {
+                    UserDefaults.standard.set(false, forKey: "photoCleanerPendingScan")
+                    scanCountProcessed = source.count
                     apply(snapshot)
                 } else {
-                    messageError = "Your library changed during the scan. Scan again for updated groups."
+                    isScanPaused = true
+                    messageError = String(localized: "Your library changed during the scan. Resume to update the results.")
                 }
             } catch {
                 if !Task.isCancelled {
-                    self?.scanProgress = nil
+                    self?.stopScan()
                     self?.messageError = error.localizedDescription
                 }
             }
@@ -279,8 +347,100 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
     }
 
     func stopScan() {
+        shouldResumeScan = false
+        guard
+            scanProgress != nil
+        else { return }
+
         taskScan?.cancel()
         scanProgress = nil
+        scanSecondsRemaining = nil
+        isScanPaused = true
+    }
+
+    func suspendScan() {
+        isScanSuspended = true
+        taskRefresh?.cancel()
+        if scanProgress != nil {
+            stopScan()
+            shouldResumeScan = true
+        }
+    }
+
+    private func resetScan() {
+        stopScan()
+        scan = nil
+        scanCountProcessed = 0
+        isScanPaused = false
+        UserDefaults.standard.set(false, forKey: "photoCleanerPendingScan")
+    }
+
+    private func applyScanUpdate(_ update: MediaScanUpdate) async {
+        guard
+            !Task.isCancelled
+        else { return }
+
+        scanProgress = update.fraction
+        scanSecondsRemaining = update.secondsRemaining
+        scanCountProcessed = update.countProcessed
+        guard
+            let preview = update.preview
+        else { return }
+
+        let updated = await catalog.applyingPreview(preview)
+        guard
+            !Task.isCancelled
+        else { return }
+
+        catalog = updated
+        scan = preview
+        updateSmartClean()
+    }
+
+    /*
+     MARK: - Cleanup
+     */
+
+    // Compare the exact preview the user accepted to a fresh Photos fetch.
+    // A delayed Smart Clean update must never turn a lone screenshot into a duplicate.
+    func queueForReview(_ photos: [PhotoItem], duplicateIDs: Set<String>) -> Bool {
+        if photos.isEmpty { return duplicateIDs.isEmpty }
+        let ids = Set(photos.map(\.id))
+        guard
+            hasLoadedSession,
+            !isDeleting,
+            !isFavoriting,
+            ids.count == photos.count,
+            let matches = session.getDuplicateMatches(
+                for: duplicateIDs, removing: ids, groups: scan?.duplicates ?? [], versions: scan?.versions ?? [:]
+            )
+        else { return false }
+
+        let current = fetchAssets(ids.union(matches.values.map(\.survivorID)))
+        guard
+            photos.allSatisfy({ photo in
+                guard
+                    let asset = current[photo.id],
+                    let item = catalog.byID[photo.id],
+                    !session.isReviewed(photo.id),
+                    !isProtected(item),
+                    !isProtectingFavorites || !asset.isFavorite,
+                    asset.modificationDate == photo.asset.modificationDate,
+                    asset.modificationDate == item.asset.modificationDate
+                else { return false }
+
+                return true
+            }),
+            matches.allSatisfy({ identifier, match in
+                match.isCurrent(identifier) { getVersion(of: current[$0]) }
+            })
+        else {
+            refresh()
+            return false
+        }
+
+        session.queueForReview(ids, matches: matches)
+        return true
     }
 
     func deleteMarkedPhotos(ids: Set<String>) async -> CleanupResult? {
@@ -290,24 +450,37 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
             ids == session.idsMarked
         else { return nil }
 
-        let current = PHAsset.fetchAssets(withLocalIdentifiers: Array(ids), options: nil)
-        let assets = (0..<current.count).map { current.object(at: $0) }
+        let survivors = session.duplicateMatches?.values.map(\.survivorID) ?? []
+        let current = fetchAssets(ids.union(survivors))
+        let stale = session.getStaleCopies { getVersion(of: current[$0]) }
+        // Never pass the extra assets fetched for verification to deleteAssets.
+        let assets = ids.compactMap { current[$0] }
         guard
+            stale.isEmpty,
             assets.count == ids.count,
             !isProtectingFavorites || !assets.contains(where: \.isFavorite)
         else {
-            messageError = "Your library changed. Please check the review list again."
+            if !stale.isEmpty { session.clearStaleCopies(stale) }
+            messageError = String(localized: "Your library changed. Please check the review list again.")
             refresh()
             return nil
         }
 
+        let shouldResumeInterruptedScan = scanProgress != nil || shouldResumeScan
         stopScan()
         taskRefresh?.cancel()
         let before = StorageSnapshot.read()
         let volume = volumeMarked
-        let kept = session.idsKept.count
+        let kept = session.countKept
         isDeleting = true
-        defer { isDeleting = false }
+        var hasAppliedSnapshot = false
+        defer {
+            isDeleting = false
+            if !hasAppliedSnapshot {
+                shouldResumeScan = shouldResumeInterruptedScan
+                if !isScanSuspended { refresh() }
+            }
+        }
 
         do {
             try await PHPhotoLibrary.shared().performChanges {
@@ -315,6 +488,7 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
             }
             let snapshot = await MediaLibrarySnapshot.fetch()
             apply(snapshot)
+            hasAppliedSnapshot = true
             return CleanupResult(count: assets.count, kept: kept, volume: volume, before: before, after: storage)
         } catch let error as PHPhotosError where error.code == .userCancelled {
             return nil
@@ -327,6 +501,21 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
     /*
      MARK: - Helpers
      */
+
+    private func fetchAssets(_ ids: Set<String>) -> [String: PHAsset] {
+        let assets = PHAsset.fetchAssets(withLocalIdentifiers: Array(ids), options: nil)
+        var current: [String: PHAsset] = [:]
+        for index in 0..<assets.count {
+            let asset = assets.object(at: index)
+            current[asset.localIdentifier] = asset
+        }
+        return current
+    }
+
+    // Keep the scan's fallback for undated assets distinct from a missing asset.
+    private func getVersion(of asset: PHAsset?) -> Date? {
+        asset.map { $0.modificationDate ?? .distantPast }
+    }
 
     private func apply(_ snapshot: MediaLibrarySnapshot) {
         catalog = snapshot.catalog
@@ -343,6 +532,36 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
         scan = snapshot.scan
         rebuildSession()
         volumeMarked = MediaVolume(session.idsMarked.compactMap(getItem))
+        updateSmartClean()
+    }
+
+    private func resetSmartClean() {
+        taskSmartClean?.cancel()
+        smartClean = SmartCleanPlan()
+    }
+
+    private func updateSmartClean() {
+        taskSmartClean?.cancel()
+        taskSmartClean = Task { [weak self] in
+            // Coalesce rapid swipes and multiple catalog updates in the same frame.
+            try? await Task.sleep(for: .milliseconds(150))
+            guard
+                !Task.isCancelled,
+                let self
+            else { return }
+
+            let plan = await SmartCleanPlan.prepare(
+                catalog: catalog,
+                keeping: session.idsKept,
+                marked: session.idsMarked,
+                protectFavorites: isProtectingFavorites
+            )
+            guard
+                !Task.isCancelled
+            else { return }
+
+            smartClean = plan
+        }
     }
 
     private func rebuildSession() {
@@ -356,20 +575,27 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
                              all: Set(catalog.byID.keys), protected: Set(protected))
     }
 
+    func updateWidgetGoal() {
+        publishWidget(session.progress.today)
+    }
+
     private func publishWidget(_ count: Int) {
         guard
             let bundle = Bundle.main.bundleIdentifier,
             let defaults = UserDefaults(suiteName: "group.\(bundle)")
         else { return }
 
+        let goal = UserDefaults.standard.object(forKey: "dailyReviewGoal") as? Int ?? 20
         let previous = defaults.object(forKey: "updated") as? Date
         if
             let previous,
             Calendar.current.isDateInToday(previous),
+            defaults.integer(forKey: "goal") == goal,
             defaults.integer(forKey: "reviewed") == count
         {
             return
         }
+        defaults.set(goal, forKey: "goal")
         defaults.set(count, forKey: "reviewed")
         defaults.set(Date.now, forKey: "updated")
         WidgetCenter.shared.reloadTimelines(ofKind: "QuickCleanProgress")
@@ -379,7 +605,7 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
 extension PhotosLibraryViewModel: PHPhotoLibraryChangeObserver {
     nonisolated func photoLibraryDidChange(_ changeInstance: PHChange) {
         Task { @MainActor [weak self] in
-            self?.refresh()
+            if self?.isScanSuspended == false { self?.refresh() }
         }
     }
 }

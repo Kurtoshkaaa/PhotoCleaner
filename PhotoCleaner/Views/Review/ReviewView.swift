@@ -10,6 +10,7 @@ struct ReviewView: View {
     @EnvironmentObject private var library: PhotosLibraryViewModel
     @EnvironmentObject private var navigation: RootViewModel
     @AppStorage("photoCleanerAskBeforeDeletingMarkedPhotos") private var shouldConfirmDelete = true
+    @AppStorage("swipeReversed") private var isReversed = false
     @State private var isConfirmationPresented = false
     @State private var result: CleanupResult?
     @State private var idsPending = Set<String>()
@@ -23,7 +24,7 @@ struct ReviewView: View {
      */
 
     var body: some View {
-        PhotoPage(title: "Review trash") {
+        PhotoPage(title: "Review") {
             if let result {
                 CleanupSummary(result: result)
             } else if countMarked == 0 {
@@ -101,7 +102,9 @@ struct ReviewView: View {
                     .font(.title2.bold())
             }
         } description: {
-            Text("Swipe left to collect items here. You can check them before deleting.")
+            Text(isReversed
+                 ? "Swipe right to collect items here. You can check them before deleting."
+                 : "Swipe left to collect items here. You can check them before deleting.")
         } actions: {
             Button("Back to swipe", systemImage: "rectangle.stack", action: navigation.showSwipe)
                 .photoControlStyle()

@@ -11,6 +11,11 @@ struct HomeView: View {
     @Environment(\.cleanerTheme) private var theme
     @Environment(\.dynamicTypeSize) private var sizeText
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
+    @AppStorage("quickCleanCount") private var quickCleanCount = 20
+    @AppStorage("dailyReviewGoal") private var dailyGoal = 20
+    @State private var isChoosingSession = false
+    @State private var isCompressing = false
+    @State private var planSelected: SmartCleanPlan?
     @State private var collectionSelected: CollectionKind?
     @State private var isActivityPresented = false
 
@@ -24,12 +29,14 @@ struct HomeView: View {
         PhotoPage(title: "PhotoCleaner") {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Storage
                     if library.photos.isEmpty {
                         EmptyLibrary
                     } else {
+                        SmartCleanCard { planSelected = $0 }
                         QuickClean
+                        Tools
                     }
+                    Storage
 
                     if
                         !session.idsVisible.isEmpty,
@@ -63,6 +70,15 @@ struct HomeView: View {
                 .padding(.bottom, 26)
             }
             .scrollIndicators(.hidden)
+            .sheet(isPresented: $isChoosingSession) {
+                SessionPicker()
+            }
+            .sheet(isPresented: $isCompressing) {
+                CompressionView()
+            }
+            .sheet(item: $planSelected) { plan in
+                SmartCleanReview(plan: plan)
+            }
             .sheet(item: $collectionSelected) { kind in
                 CollectionView(kind: kind)
             }
@@ -93,39 +109,40 @@ struct HomeView: View {
     @ViewBuilder
     private var Storage: some View {
         if let storage = library.storage {
-            let layout = sizeText.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 20))
-            layout {
-                StorageRing(snapshot: storage)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("iPhone storage")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(PhotoCleanerStyle.secondaryText)
-                    Text("\(storage.used.fileSizeTitle) used")
-                        .font(.system(.title2, design: .rounded, weight: .bold))
-                        .contentTransition(.numericText())
-                        .animation(isMotionReduced ? nil : .snappy, value: storage.used)
-                    Text("\(storage.free.fileSizeTitle) free of \(storage.total.fileSizeTitle)")
-                        .font(.footnote)
-                        .foregroundStyle(PhotoCleanerStyle.secondaryText)
-
-                    Button(action: navigation.showReview) {
+            let layout = sizeText.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 14))
+            Button(action: navigation.showReview) {
+                layout {
+                    StorageRing(snapshot: storage, isCompact: true)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("iPhone storage")
+                            .font(.headline)
+                        Text("\(storage.free.fileSizeTitle) free of \(storage.total.fileSizeTitle)")
+                            .font(.footnote)
+                            .foregroundStyle(PhotoCleanerStyle.secondaryText)
+                            .contentTransition(.numericText())
+                            .animation(isMotionReduced ? nil : .snappy, value: storage.free)
                         Label(session.idsMarked.isEmpty ? "Review trash" : "Review · \(library.volumeMarked.title)", systemImage: "trash.fill")
                             .font(.footnote.bold())
                             .foregroundStyle(theme.light)
-                            .padding(.vertical, 14)
-                            .contentShape(.rect)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if !sizeText.isAccessibilitySize {
+                        Image(systemName: "chevron.right")
+                            .font(.subheadline.bold())
+                            .foregroundStyle(.secondary)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .multilineTextAlignment(.leading)
+                .padding(16)
+                .photoGlass(in: .rect(cornerRadius: 24), isInteractive: true)
             }
-            .padding(18)
-            .photoGlass(in: .rect(cornerRadius: 28))
+            .buttonStyle(.plain)
         }
     }
 
     @ViewBuilder
     private var QuickClean: some View {
-        let ids = session.nextQuick
+        let ids = session.getNextQuick(count: quickCleanCount)
         let count = ids.filter { !session.isReviewed($0) }.count
         Button {
             if ids.isEmpty {
@@ -135,68 +152,90 @@ struct HomeView: View {
                 navigation.showSwipe()
             }
         } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Quick Clean")
-                        .font(.system(.title2, design: .rounded, weight: .heavy))
-                    Text(count == 0 ? "All caught up" : "^[\(count) photo](inflect: true) to review")
-                        .font(.subheadline.weight(.medium))
-                    Label(ids.isEmpty ? "See progress" : count < ids.count ? "Continue" : "Start", systemImage: "arrow.right")
-                        .font(.subheadline.bold())
-                        .padding(.horizontal, 15)
-                        .padding(.vertical, 9)
-                        .photoGlass(in: .capsule)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 14) {
                 if !sizeText.isAccessibilitySize {
                     Image(.onboardingImageStep1)
                         .resizable()
                         .scaledToFit()
-                        .frame(width: 126, height: 119)
+                        .frame(width: 70)
                         .accessibilityHidden(true)
                 }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(count < ids.count ? "Resume Quick Clean" : "Quick Clean")
+                        .font(.system(.headline, design: .rounded, weight: .bold))
+                    Text(count == 0 ? "See your progress" : "^[\(count) photo](inflect: true) to review")
+                        .font(.subheadline)
+                        .foregroundStyle(PhotoCleanerStyle.secondaryText)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: count == 0 ? "chart.bar.fill" : "play.fill")
+                    .foregroundStyle(.white)
+                    .frame(width: 42, height: 42)
+                    .background(theme.color.gradient, in: .circle)
+                    .accessibilityHidden(true)
             }
-            .padding(18)
-            .background(
-                .linearGradient(colors: [theme.color, theme.color.opacity(0.34)], startPoint: .topLeading, endPoint: .bottomTrailing),
-                in: .rect(cornerRadius: 28)
-            )
-            .overlay { RoundedRectangle(cornerRadius: 28).strokeBorder(.white.opacity(0.19)) }
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .photoGlass(in: .rect(cornerRadius: 24), isInteractive: true)
         }
         .buttonStyle(.plain)
     }
 
     @ViewBuilder
+    private var Tools: some View {
+        let layout = sizeText.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        layout {
+            Button {
+                isChoosingSession = true
+            } label: {
+                Label("Modes", systemImage: "square.grid.2x2.fill")
+                    .frame(maxWidth: .infinity)
+            }
+            .accessibilityIdentifier("home-modes")
+
+            Button {
+                isCompressing = true
+            } label: {
+                Label("Compress", systemImage: "arrow.down.right.and.arrow.up.left")
+                    .frame(maxWidth: .infinity)
+            }
+            .accessibilityIdentifier("home-compress")
+        }
+        .font(.subheadline.bold())
+        .controlSize(.large)
+        .foregroundStyle(theme.light)
+        .photoControlStyle()
+    }
+
+    @ViewBuilder
     private var ScanHeader: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("Collections")
                     .font(.system(.title2, design: .rounded, weight: .bold))
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
-                if library.scanProgress != nil {
-                    Button("Stop", action: library.stopScan)
+                if
+                    let scan = library.scan,
+                    !scan.isPartial,
+                    !library.isScanPaused,
+                    library.scanProgress == nil,
+                    library.smartClean.count > 0
+                {
+                    Button("Rescan", systemImage: "arrow.clockwise", action: library.startScan)
                         .photoControlStyle()
-                } else {
-                    Button(library.scan == nil ? "Scan" : "Rescan", systemImage: "sparkles", action: library.startScan)
-                        .photoControlStyle()
-                        .disabled(library.photos.isEmpty)
                 }
             }
-            if let fraction = library.scanProgress {
-                ProgressView("Scanning on device", value: fraction)
-                    .tint(theme.light)
-            } else if let report = library.scan {
-                if report.isPartial {
-                    Text("Some items changed. Rescan to include them.")
-                }
-                if report.unavailable > 0 {
-                    Text("\(report.unavailable) items unavailable or only partly scanned.")
-                }
-            } else {
-                Text("Scan on device to find duplicates, similar shots and blurry photos.")
+            if
+                let scan = library.scan,
+                scan.unavailable > 0
+            {
+                Text("^[\(scan.unavailable) item](inflect: true) unavailable or only partly scanned.")
+                    .font(.footnote)
+                    .foregroundStyle(PhotoCleanerStyle.secondaryText)
             }
         }
-        .font(.footnote)
         .padding(.top, 4)
     }
 
@@ -259,14 +298,14 @@ struct HomeView: View {
                         .font(.footnote.bold())
                         .foregroundStyle(.orange)
                 }
-                ProgressView(value: Double(min(progress.today, 20)), total: 20)
+                ProgressView(value: Double(min(progress.today, dailyGoal)), total: Double(dailyGoal))
                     .tint(theme.light)
                 HStack {
-                    if progress.today >= 20 {
+                    if progress.today >= dailyGoal {
                         Label("Goal reached · \(progress.today) reviewed today", systemImage: "checkmark.circle.fill")
                             .foregroundStyle(theme.light)
                     } else {
-                        Text("\(progress.today) of 20 reviewed today")
+                        Text("\(progress.today) of \(dailyGoal) reviewed today")
                     }
                     Spacer()
                     Image(systemName: "chevron.right")
@@ -317,7 +356,7 @@ private struct CollectionTile: View {
                 .frame(width: 64, height: 54, alignment: .trailing)
                 .accessibilityHidden(true)
             }
-            Text(kind.rawValue)
+            Text(kind.title)
                 .font(.headline)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Spacer(minLength: 0)

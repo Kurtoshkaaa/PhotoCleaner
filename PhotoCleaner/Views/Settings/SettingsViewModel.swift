@@ -23,15 +23,15 @@ final class SettingsViewModel: NSObject, ObservableObject {
     @Published
     var photoAccessTitle: String = ""
     
-    let supportEmail = "kurtoshka1993@gmail.com"
+    let supportEmail = ReleaseConfiguration.supportEmail
     @Published var isMailUnavailable = false
 
     var shareTitle: String {
         guard
-            !AppID.isEmpty
-        else { return "Try PhotoCleaner" }
-        
-        return "Try PhotoCleaner: https://apps.apple.com/app/id\(AppID)"
+            let url = ReleaseConfiguration.storeURL
+        else { return String(localized: "Try PhotoCleaner") }
+
+        return String(localized: "Try PhotoCleaner: \(url.absoluteString)")
     }
     
     /*
@@ -71,15 +71,15 @@ final class SettingsViewModel: NSObject, ObservableObject {
     func setupPhotoAccessTitle() {
         switch PHPhotoLibrary.authorizationStatus(for: .readWrite) {
         case .authorized:
-            photoAccessTitle = "Full Access"
+            photoAccessTitle = String(localized: "Full Access")
         case .limited:
-            photoAccessTitle = "Limited Access"
+            photoAccessTitle = String(localized: "Limited Access")
         case .denied, .restricted:
-            photoAccessTitle = "No Access"
+            photoAccessTitle = String(localized: "No Access")
         case .notDetermined:
-            photoAccessTitle = "Not Asked"
+            photoAccessTitle = String(localized: "Not Asked")
         @unknown default:
-            photoAccessTitle = "Unknown"
+            photoAccessTitle = String(localized: "Unknown")
         }
     }
     
@@ -104,14 +104,14 @@ final class SettingsViewModel: NSObject, ObservableObject {
             return
         }
 
-        let subject: String = "Support request"
+        let subject = String(localized: "Support request")
         var body: String = "\n\n"
         
         if
             let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
             let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String
         {
-            body += "App version: " + version + " (\(build))" + "\n"
+            body += String(localized: "App version: \(version) (\(build))") + "\n"
         }
         
         body += DeviceKit.Device.current.description + ", " + UIDevice.current.systemName + " " + UIDevice.current.systemVersion

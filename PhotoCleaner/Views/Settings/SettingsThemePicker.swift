@@ -34,13 +34,18 @@ struct SettingsThemePicker: View {
     private var Title: some View {
         HStack(spacing: SettingsSymbol.spacing) {
             SettingsSymbol(name: "paintpalette.fill", color: theme.color)
-            Text("Theme")
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Theme")
+                Text(theme.name)
+                    .font(.footnote)
+                    .foregroundStyle(PhotoCleanerStyle.secondaryText)
+            }
         }
     }
 
     @ViewBuilder
     private var Swatches: some View {
-        HStack(spacing: 0) {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(44), spacing: 0), count: 4), spacing: 0) {
             ForEach(CleanerTheme.allCases) { option in
                 let isSelected = theme == option
                 Button {
@@ -62,10 +67,11 @@ struct SettingsThemePicker: View {
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(option.rawValue)
+                .accessibilityLabel(option.name)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
+        .frame(width: 176)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Theme")
     }

@@ -35,8 +35,6 @@ public var SizeFactor: CGFloat {
 
 let IsPreview = ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
 
-let AppID: String = ""
-
 enum CustomError: Error {
     case custom(String)
 }

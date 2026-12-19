@@ -1,0 +1,8 @@
+"%lld left today" = "Pendientes hoy: %lld";
+"%lld of %lld today" = "Hoy: %lld de %lld";
+"%lld reviewed today. Daily goal %lld." = "Elementos revisados hoy: %lld. Meta diaria: %lld.";
+"%lld/%lld" = "%lld/%lld";
+"Daily goal reached" = "Meta diaria alcanzada";
+"Quick Clean" = "Limpieza rápida";
+"See how many items you’ve reviewed today." = "Consulta cuántos elementos has revisado hoy.";
+"Today" = "Hoy";

@@ -1,3 +1,4 @@
+import Foundation
 import StoreKit
 
 enum SubscriptionConfiguration {
@@ -20,12 +21,12 @@ enum SubscriptionPlan: String, CaseIterable, Identifiable {
     case weekly, monthly, yearly
 
     var id: String { "com.kurtoshka.photoCleaner.PhotoCleaner.pro.\(rawValue)" }
-    var title: String { rawValue.capitalized }
+    var title: String { String(localized: String.LocalizationValue(rawValue.capitalized)) }
     var periodTitle: String {
         switch self {
-        case .weekly: "week"
-        case .monthly: "month"
-        case .yearly: "year"
+        case .weekly: String(localized: "week")
+        case .monthly: String(localized: "month")
+        case .yearly: String(localized: "year")
         }
     }
 
@@ -116,14 +117,20 @@ struct SubscriptionOption: Identifiable {
         else { return nil }
 
         let count = offer.period.value * offer.periodCount
-        let unit: String
+        let duration: DateComponents
         switch offer.period.unit {
-        case .day: unit = "day"
-        case .week: unit = "week"
-        case .month: unit = "month"
-        case .year: unit = "year"
+        case .day: duration = DateComponents(day: count)
+        case .week: duration = DateComponents(weekOfMonth: count)
+        case .month: duration = DateComponents(month: count)
+        case .year: duration = DateComponents(year: count)
         @unknown default: return nil
         }
-        return "\(count) \(unit)\(count == 1 ? "" : "s") free"
+        let formatter = DateComponentsFormatter()
+        formatter.unitsStyle = .full
+        guard
+            let period = formatter.string(from: duration)
+        else { return nil }
+
+        return String(localized: "\(period) free")
     }
 }

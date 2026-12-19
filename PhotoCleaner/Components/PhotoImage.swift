@@ -13,6 +13,7 @@ struct PhotoImage: View {
 
     let photo: PhotoItem
     let style: Style
+    var accent: Binding<Color?>?
     var setReadyAction: (Bool) -> Void = { _ in }
 
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
@@ -119,6 +120,17 @@ struct PhotoImage: View {
                     request = nil
                 }
                 setReadyAction(image != nil)
+                guard
+                    let accent,
+                    let source = image?.cgImage
+                else { return }
+
+                let sampled = await PhotoAccent.sample(source)
+                guard
+                    request == identifier
+                else { return }
+
+                accent.wrappedValue = sampled
             }
         }
     }
@@ -129,6 +141,7 @@ struct PhotoImage: View {
         }
         request = nil
         image = nil
+        accent?.wrappedValue = nil
         setReadyAction(false)
     }
 }

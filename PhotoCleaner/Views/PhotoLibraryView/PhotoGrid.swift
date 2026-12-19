@@ -85,7 +85,7 @@ struct PhotoGrid: View {
                 }
                 .buttonStyle(.plain)
                 .matchedTransitionSource(id: photo.id, in: namespace)
-                .accessibilityLabel("\(photo.isVideo ? "Video" : "Photo") from \(photo.dateTitle)")
+                .accessibilityLabel(photo.isVideo ? "Video from \(photo.dateTitle)" : "Photo from \(photo.dateTitle)")
                 .overlay(alignment: .bottomLeading) {
                     HStack(spacing: 4) {
                         if photo.isFavorite { Image(systemName: "heart.fill") }

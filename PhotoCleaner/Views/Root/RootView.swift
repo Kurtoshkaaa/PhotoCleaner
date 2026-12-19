@@ -38,7 +38,7 @@ struct RootView: View {
                 Task { await subscriptions.activate() }
             case .background:
                 if subscriptions.access.canOpen {
-                    library.stopScan()
+                    library.suspendScan()
                     library.saveProgress(shouldDelay: false)
                 }
                 subscriptions.enterBackground()

@@ -175,8 +175,8 @@ struct PhotoDetails: View {
             List {
                 LabeledContent("Date", value: photo.asset.creationDate?.formatted() ?? photo.dateTitle)
                 LabeledContent("Dimensions", value: photo.resolutionTitle)
-                LabeledContent("Size", value: photo.bytes?.fileSizeTitle ?? "Unavailable")
-                LabeledContent("Type", value: photo.isVideo ? "Video" : photo.isLive ? "Live Photo" : "Photo")
+                LabeledContent("Size", value: photo.bytes?.fileSizeTitle ?? String(localized: "Unavailable"))
+                LabeledContent("Type", value: photo.isVideo ? String(localized: "Video") : photo.isLive ? String(localized: "Live Photo") : String(localized: "Photo"))
                 if photo.isVideo { LabeledContent("Duration", value: photo.durationTitle) }
                 if photo.isFavorite { Label("Favorite", systemImage: "heart.fill") }
             }

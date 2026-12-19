@@ -19,7 +19,7 @@ nonisolated struct MediaLibrarySnapshot {
      */
 
     @concurrent
-    static func fetch() async -> Self {
+    static func fetch(restoreInterruptedScan: Bool = false) async -> Self {
         let options = PHFetchOptions()
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         let assets = PHAsset.fetchAssets(with: options)
@@ -33,8 +33,23 @@ nonisolated struct MediaLibrarySnapshot {
             }
         }
 
+        if restoreInterruptedScan {
+            let versions = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0.asset.modificationDate ?? .distantPast) })
+            if
+                let records = try? await MediaScanCache.shared.read(versions: versions),
+                !records.isEmpty
+            {
+                return make(items: items, scan: ScanResult(items: items, records: records, isPartial: true))
+            }
+        }
         let saved = try? JSONDecoder().decode(ScanResult.self, from: Data(contentsOf: file))
         return make(items: items, scan: saved?.refreshed(for: items))
+    }
+
+    @concurrent
+    static func clearScan() async {
+        try? FileManager.default.removeItem(at: file)
+        await MediaScanCache.shared.clear()
     }
 
     @concurrent
