@@ -38,7 +38,7 @@ struct PhotoImage: View {
                             Image(systemName: "icloud.slash")
                         } else {
                             Button("Retry download", systemImage: "arrow.clockwise", action: loadImage)
-                                .buttonStyle(.glass)
+                                .photoControlStyle()
                         }
                     } else {
                         ProgressView()

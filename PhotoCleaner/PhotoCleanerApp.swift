@@ -6,7 +6,6 @@
 //
 
 import SwiftUI
-import AppTrackingTransparency
 
 @main
 struct PhotoCleanerApp: App {
@@ -28,16 +27,7 @@ struct PhotoCleanerApp: App {
                 switch viewModel.state {
                 case .loading:
                     SplashView()
-                        .onAppear{
-                            viewModel.process()
-                        }
-                        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-                                ATTrackingManager.requestTrackingAuthorization { _ in
-                                    
-                                }
-                            }
-                        }
+                        .onAppear(perform: viewModel.process)
                 case .onboarding:
                     OnboardingView()
                 case .main:
@@ -45,6 +35,7 @@ struct PhotoCleanerApp: App {
                         .environmentObject(viewModel)
                 }
             }
+            .modifier(PhotoGlassPreferences())
             .animation(
                 .easeInOut(duration: 0.2),
                 value: viewModel.state

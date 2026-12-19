@@ -25,15 +25,8 @@ struct PhotoActionStyle: ButtonStyle {
             .padding(.horizontal, 12)
             .padding(.vertical, 17)
             .frame(maxWidth: .infinity)
-            .background {
-                Capsule()
-                    .fill(tint.gradient)
-                    .strokeBorder(
-                        .linearGradient(colors: [.white.opacity(0.45), .white.opacity(0.06)], startPoint: .top, endPoint: .bottom),
-                        lineWidth: 1
-                    )
-                    .shadow(color: tint.opacity(0.28), radius: 12, y: 5)
-            }
+            .photoGlass(in: .capsule, tint: tint, isInteractive: true)
+            .shadow(color: tint.opacity(0.25), radius: 12, y: 5)
             .contentShape(.capsule)
             .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
             .scaleEffect(configuration.isPressed && !isMotionReduced ? 0.96 : 1)

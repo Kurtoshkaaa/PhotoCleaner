@@ -10,6 +10,7 @@ enum PhotoCleanerStyle {
     static let pink = Color(red: 1, green: 0.47, blue: 0.62)
     static let violet = Color(red: 0.46, green: 0.24, blue: 0.96)
     static let coral = Color(red: 0.93, green: 0.12, blue: 0.33)
+    static let surface = Color(red: 0.20, green: 0.16, blue: 0.29)
     static let background = Color(red: 0.055, green: 0.042, blue: 0.094)
 }
 

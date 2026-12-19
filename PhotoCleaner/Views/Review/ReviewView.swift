@@ -33,7 +33,7 @@ struct ReviewView: View {
                     Spacer()
 
                     Button("Keep all", action: keepAll)
-                        .buttonStyle(.glass)
+                        .photoControlStyle()
                         .controlSize(.large)
                 }
                 .font(.headline)
@@ -113,7 +113,7 @@ struct ReviewView: View {
             }
         } actions: {
             Button("Back to swipe", systemImage: "rectangle.stack", action: navigation.showSwipe)
-                .buttonStyle(.glass)
+                .photoControlStyle()
                 .controlSize(.large)
         }
     }

@@ -16,11 +16,6 @@ struct OnboardingView: View {
 
     var body: some View {
         VStack(spacing: 20) {
-            ProgressIndicator
-
-            /*
-             */
-
             ScrollView {
                 VStack(spacing: 18) {
                     Artwork
@@ -47,6 +42,8 @@ struct OnboardingView: View {
 
             /*
              */
+
+            ProgressIndicator
 
             Button(action: continueOnboarding) {
                 layers { step in
@@ -81,7 +78,6 @@ struct OnboardingView: View {
         .animation(isMotionReduced ? nil : OnboardingMotion.progress, value: viewModel.state)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Step \(viewModel.state.rawValue) of \(OnboardingState.allCases.count)")
-        .padding(.top, 18)
     }
 
     @ViewBuilder

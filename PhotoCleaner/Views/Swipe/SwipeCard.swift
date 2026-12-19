@@ -102,16 +102,22 @@ struct SwipeCard: View {
                             .foregroundStyle(.white.opacity(0.8))
                     }
                 }
-                Spacer()
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .photoGlass(in: .rect(cornerRadius: 20))
+                .allowsHitTesting(false)
+
+                Spacer(minLength: 10)
+
                 Button("View full photo", systemImage: "arrow.up.left.and.arrow.down.right", action: previewAction)
                     .labelStyle(.iconOnly)
                     .buttonBorderShape(.circle)
-                    .buttonStyle(.glass)
+                    .photoControlStyle()
                     .controlSize(.large)
                     .disabled(!isReady)
             }
             .foregroundStyle(.white)
-            .padding(18)
+            .padding(14)
         }
         .overlay(alignment: isKeeping ? .topLeading : .topTrailing) {
             Label(isKeeping ? "Keep" : "Trash", systemImage: isKeeping ? "checkmark" : "trash.fill")
@@ -119,7 +125,7 @@ struct SwipeCard: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, 18)
                 .padding(.vertical, 11)
-                .background(tint.gradient, in: .capsule)
+                .photoGlass(in: .capsule, tint: tint)
                 .padding(20)
                 .opacity(strength)
                 .accessibilityHidden(true)

@@ -19,6 +19,9 @@ struct SettingsView: View {
     @StateObject
     private var viewModel = SettingsViewModel()
     
+    @AppStorage(PhotoGlassPreferences.key) private var isGlassEnabled = true
+    @Environment(\.accessibilityReduceTransparency) private var isTransparencyReduced
+
     @AppStorage("photoCleanerAskBeforeDeletingMarkedPhotos")
     private var shouldConfirmDelete: Bool = true
     
@@ -30,6 +33,22 @@ struct SettingsView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 24.0.scaled) {
+                    SettingsGlassGroup {
+                        SettingsToggleRow(
+                            icon: .system("square.2.layers.3d"),
+                            title: "Liquid Glass",
+                            isOn: $isGlassEnabled
+                        )
+
+                        if isTransparencyReduced {
+                            Text("Reduce Transparency is on. PhotoCleaner will use solid controls until you turn it off in Accessibility.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.bottom, 14)
+                        }
+                    }
+
                     SettingsGlassGroup {
                         SettingsActionRow(
                             icon: .asset("SupportIcon"),
@@ -140,9 +159,7 @@ private struct SettingsGlassGroup<Content: View>: View {
             content
         }
         .padding(.horizontal, 20.0.scaled)
-        .background(.color1.opacity(0.04))
-        .settingsGlassSurface(cornerRadius: CGFloat(16.0.scaled))
-        .clipShape(RoundedRectangle(cornerRadius: 16.0.scaled))
+        .photoGlass(in: .rect(cornerRadius: 20))
     }
 }
 
@@ -291,46 +308,6 @@ private struct SettingsDivider: View {
 private enum SettingsRowIcon {
     case asset(String),
          system(String)
-}
-
-private struct SettingsGlassSurface: ViewModifier {
-    
-    /*
-     MARK: - Properties
-     */
-    
-    var cornerRadius: CGFloat
-    
-    /*
-     MARK: - Body
-     */
-    
-    func body(
-        content: Content
-    ) -> some View {
-        if #available(iOS 26.0, *) {
-            content
-                .glassEffect(
-                    .regular.tint(.color1.opacity(0.05)),
-                    in: .rect(cornerRadius: cornerRadius)
-                )
-        } else {
-            content
-                .background(
-                    .ultraThinMaterial,
-                    in: RoundedRectangle(cornerRadius: cornerRadius)
-                )
-        }
-    }
-}
-
-private extension View {
-    
-    func settingsGlassSurface(
-        cornerRadius: CGFloat
-    ) -> some View {
-        modifier(SettingsGlassSurface(cornerRadius: cornerRadius))
-    }
 }
 
 #Preview {

@@ -40,7 +40,7 @@ struct SwipeView: View {
                 /*
                  */
 
-                HStack(spacing: 12) {
+                PhotoDecisionBar {
                     Button("Trash", systemImage: "trash.fill") {
                         swipe(.trash, photo: photo)
                     }
@@ -54,7 +54,6 @@ struct SwipeView: View {
                     }
                     .buttonStyle(PhotoActionStyle())
                 }
-                .labelStyle(PhotoDecisionLabelStyle())
                 .allowsHitTesting(decision == nil)
                 .padding(.top, 6)
                 .padding(.bottom, 18)
@@ -132,7 +131,7 @@ struct SwipeView: View {
         Button("Undo last swipe", systemImage: "arrow.uturn.backward", action: library.undo)
             .foregroundStyle(.white)
             .labelStyle(.iconOnly)
-            .buttonStyle(.glass)
+            .photoControlStyle()
             .buttonBorderShape(.circle)
             .controlSize(.extraLarge)
             .disabled(!session.canUndo)
@@ -164,7 +163,7 @@ struct SwipeView: View {
 
                 if session.canUndo {
                     Button("Undo last swipe", systemImage: "arrow.uturn.backward", action: library.undo)
-                        .buttonStyle(.glass)
+                        .photoControlStyle()
                         .controlSize(.large)
                 }
             }

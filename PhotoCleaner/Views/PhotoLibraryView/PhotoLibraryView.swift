@@ -32,7 +32,7 @@ struct PhotosLibraryView: View {
 
                     Button(isSelecting ? "Cancel" : "Select", action: toggleSelection)
                         .foregroundStyle(.white)
-                        .buttonStyle(.glass)
+                        .photoControlStyle()
                         .controlSize(.large)
                 }
                 .font(.headline)
@@ -58,7 +58,7 @@ struct PhotosLibraryView: View {
 
     @ViewBuilder
     private var SelectionBar: some View {
-        HStack(spacing: 12) {
+        PhotoDecisionBar {
             Button("Trash", systemImage: "trash.fill") {
                 reviewSelection(.trash)
             }
@@ -69,7 +69,6 @@ struct PhotosLibraryView: View {
             }
             .buttonStyle(PhotoActionStyle())
         }
-        .labelStyle(PhotoDecisionLabelStyle())
         .disabled(idsSelected.isEmpty)
         .padding(.bottom, 12)
     }

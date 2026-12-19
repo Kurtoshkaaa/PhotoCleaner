@@ -55,7 +55,10 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
 
         taskRefresh?.cancel()
         taskRefresh = Task { [weak self] in
-            let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+            let statusCurrent = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+            let status = statusCurrent == .notDetermined
+                ? await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+                : statusCurrent
             let hasAccess = status == .authorized || status == .limited
             let photos = hasAccess ? await Self.fetchPhotos() : []
             let sessionSaved = self?.isLoading == true && hasAccess ? await self?.store.load() : nil

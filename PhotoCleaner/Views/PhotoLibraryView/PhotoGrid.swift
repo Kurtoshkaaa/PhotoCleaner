@@ -81,7 +81,7 @@ struct PhotoGrid: View {
             .labelStyle(.iconOnly)
             .font(.body.bold())
             .foregroundStyle(.white)
-            .buttonStyle(.glass)
+            .photoControlStyle()
             .buttonBorderShape(.circle)
             .controlSize(.regular)
             .padding(6)

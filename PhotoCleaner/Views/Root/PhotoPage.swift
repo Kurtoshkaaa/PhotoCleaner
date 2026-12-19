@@ -44,7 +44,7 @@ struct PhotoPage<Content: View>: View {
                 }
                 .labelStyle(.iconOnly)
                 .foregroundStyle(.white)
-                .buttonStyle(.glass)
+                .photoControlStyle()
                 .buttonBorderShape(.circle)
                 .controlSize(.large)
             }
@@ -63,7 +63,7 @@ struct PhotoPage<Content: View>: View {
                     Text("Allow access in Settings to choose which photos to keep.")
                 } actions: {
                     Button("Open Settings", action: openSettings)
-                        .buttonStyle(.glass)
+                        .photoControlStyle()
                 }
             } else {
                 content

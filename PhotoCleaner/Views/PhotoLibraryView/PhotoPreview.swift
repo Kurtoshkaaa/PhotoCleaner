@@ -34,7 +34,7 @@ struct PhotoPreview: View {
                     dismiss()
                 }
                 .labelStyle(.iconOnly)
-                .buttonStyle(.glass)
+                .photoControlStyle()
                 .buttonBorderShape(.circle)
                 .controlSize(.large)
             }
@@ -56,7 +56,7 @@ struct PhotoPreview: View {
             /*
              */
 
-            HStack(spacing: 12) {
+            PhotoDecisionBar {
                 if !library.session.idsMarked.contains(photo.id) {
                     Button("Trash", systemImage: "trash.fill") {
                         review(.trash)
@@ -70,7 +70,6 @@ struct PhotoPreview: View {
                 }
                 .buttonStyle(PhotoActionStyle())
             }
-            .labelStyle(PhotoDecisionLabelStyle())
             .padding(.horizontal, 20)
             .padding(.bottom, 12)
         }
