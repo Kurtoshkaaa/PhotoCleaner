@@ -8,69 +8,40 @@ final class TrackingAuthorization {
      MARK: - Properties
      */
 
-    private var isSessionReady = false
     private var isRequestInProgress = false
-    private var hasRequestedInForeground = false
-    private var hasReactivatedDuringRequest = false
 
     /*
      MARK: - Actions
      */
 
-    func handleSessionReady() {
-        isSessionReady = true
-        requestIfReady()
-    }
-
-    func handleApplicationDidBecomeActive() {
-        hasReactivatedDuringRequest = isRequestInProgress
-        requestIfReady()
-    }
-
-    func handleApplicationDidEnterBackground() {
-        hasRequestedInForeground = false
-    }
-
-    /*
-     MARK: - Helpers
-     */
-
-    private func requestIfReady() {
+    func requestAtLaunch(completionAction: @escaping @MainActor () -> Void) {
         guard
-            isSessionReady,
-            UIApplication.shared.applicationState == .active,
-            !isRequestInProgress,
-            !hasRequestedInForeground,
-            ATTrackingManager.trackingAuthorizationStatus == .notDetermined
+            !isRequestInProgress
         else { return }
 
         isRequestInProgress = true
-        hasReactivatedDuringRequest = false
         Task {
-            guard
-                UIApplication.shared.applicationState == .active
-            else {
+            defer {
                 isRequestInProgress = false
-                return
             }
 
-            let status = await ATTrackingManager.requestTrackingAuthorization()
-            isRequestInProgress = false
+            if ATTrackingManager.trackingAuthorizationStatus == .notDetermined {
+                guard
+                    UIApplication.shared.applicationState == .active
+                else { return }
 
-            guard
-                status == .notDetermined
-            else {
-                hasRequestedInForeground = true
-                return
+                let status = await ATTrackingManager.requestTrackingAuthorization()
+
+                // Only retry an interrupted launch when the app becomes active again.
+                if
+                    status == .notDetermined,
+                    UIApplication.shared.applicationState != .active
+                {
+                    return
+                }
             }
 
-            // Activation can arrive before the interrupted request finishes.
-            if hasReactivatedDuringRequest {
-                requestIfReady()
-            } else if UIApplication.shared.applicationState == .active {
-                // Another system prompt can suppress ATT. Wait for the next foreground session.
-                hasRequestedInForeground = true
-            }
+            completionAction()
         }
     }
 }

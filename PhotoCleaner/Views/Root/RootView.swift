@@ -1,5 +1,4 @@
 import SwiftUI
-import Photos
 
 struct RootView: View {
 
@@ -38,21 +37,10 @@ struct RootView: View {
             SettingsView()
                 .presentationDragIndicator(.visible)
         }
-        .onChange(of: library.status) {
-            if
-                library.status == .authorized || library.status == .limited
-            {
-                viewModel.trackingAuthorization.handleSessionReady()
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            viewModel.trackingAuthorization.handleApplicationDidBecomeActive()
-        }
         .onChange(of: scenePhase, initial: true) {
             if scenePhase == .active {
                 library.refresh()
             } else if scenePhase == .background {
-                viewModel.trackingAuthorization.handleApplicationDidEnterBackground()
                 library.saveProgress(shouldDelay: false)
             }
         }

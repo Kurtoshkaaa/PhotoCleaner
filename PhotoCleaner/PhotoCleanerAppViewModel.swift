@@ -33,10 +33,11 @@ final class PhotoCleanerAppViewModel: ObservableObject {
         }
     }
     
+    private let trackingAuthorization = TrackingAuthorization()
     private var notificationToken: NotificationToken!
     
     /*
-     MARK: - Life circle
+     MARK: - Init
      */
     
     init() {
@@ -44,7 +45,21 @@ final class PhotoCleanerAppViewModel: ObservableObject {
     }
     
     /*
-     MARK: - Methods
+     MARK: - Actions
+     */
+
+    func startIfReady() {
+        guard
+            state == .loading
+        else { return }
+
+        trackingAuthorization.requestAtLaunch { [weak self] in
+            self?.process()
+        }
+    }
+
+    /*
+     MARK: - Helpers
      */
     
     private func setupObservers() {
@@ -65,7 +80,7 @@ final class PhotoCleanerAppViewModel: ObservableObject {
         }
     }
     
-    func process() {
+    private func process() {
         self.state = Settings.current.isOnboardingCompleted ? .main : .onboarding
     }
 }

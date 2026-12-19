@@ -11,8 +11,6 @@ final class RootViewModel: ObservableObject {
         case library, swipe, review
     }
 
-    let trackingAuthorization = TrackingAuthorization()
-
     @Published var sectionSelected: Section = .swipe
     @Published var isSettingsPresented = false
 

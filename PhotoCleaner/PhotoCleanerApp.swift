@@ -11,23 +11,24 @@ import SwiftUI
 struct PhotoCleanerApp: App {
     
     /*
-     MARK: -
+     MARK: - Properties
      */
     
     @StateObject
     private var viewModel = PhotoCleanerAppViewModel()
     
     /*
-     MARK: -
+     MARK: - Body
      */
     
     var body: some Scene {
         WindowGroup {
-            Group {
+            ZStack {
                 switch viewModel.state {
                 case .loading:
-                    SplashView()
-                        .onAppear(perform: viewModel.process)
+                    SplashView(startAction: viewModel.startIfReady)
+                        .zIndex(1)
+                        .transition(.opacity.animation(.easeInOut(duration: 0.3)))
                 case .onboarding:
                     OnboardingView()
                 case .main:
@@ -35,6 +36,7 @@ struct PhotoCleanerApp: App {
                         .environmentObject(viewModel)
                 }
             }
+            .background(PhotoCleanerStyle.background.ignoresSafeArea())
             .modifier(PhotoGlassPreferences())
             .animation(
                 .easeInOut(duration: 0.2),
