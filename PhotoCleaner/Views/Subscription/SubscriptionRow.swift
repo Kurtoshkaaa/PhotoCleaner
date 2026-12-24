@@ -28,10 +28,22 @@ struct SubscriptionRow: View {
 
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
-                    Title
-                    Badge
+                    Title.fixedSize()
+                    Badge.fixedSize()
                     Spacer(minLength: 0)
-                    Price
+                    Price.fixedSize()
+                }
+
+                if badge != nil {
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Title
+                            Badge
+                        }
+                        .fixedSize()
+                        Spacer(minLength: 0)
+                        Price.fixedSize()
+                    }
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
@@ -40,6 +52,8 @@ struct SubscriptionRow: View {
                     Price
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.horizontal, 16)

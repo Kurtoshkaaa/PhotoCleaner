@@ -1,5 +1,6 @@
 " Save %lld%% vs. monthly." = " Ahorra un %lld%% frente al plan mensual.";
 "%@ %@" = "%@ %@";
+"%@/%@" = "%@/%@";
 "%@ free of %@" = "%@ libres de %@";
 "%@ free" = "%@ gratis";
 "%@ selected. Nothing is deleted here." = "Selección: %@. Aquí no se elimina nada.";
@@ -51,7 +52,7 @@
 "All caught up!" = "¡Todo al día!";
 "All caught up" = "Todo al día";
 "All copies are already kept, protected or in Review." = "Todas las copias ya están protegidas, marcadas para conservar o en la papelera.";
-"All items" = "Todos los elementos";
+"All items" = "Todo";
 "All photos" = "Todas las fotos";
 "All videos" = "Todos los vídeos";
 "All" = "Todos";
@@ -86,7 +87,7 @@
 "Choose access" = "Elegir acceso";
 "Choose at least one photo to keep." = "Elige al menos una foto para conservarla.";
 "Choose items to review. Tap any thumbnail for a closer look." = "Elige qué elementos quieres revisar. Toca una miniatura para verla en detalle.";
-"Choose your entire library or just a few photos. PhotoCleaner checks them on your device and asks before deleting." = "Elige toda la fototeca o solo algunas fotos. PhotoCleaner las analiza en tu dispositivo y pide permiso antes de borrar.";
+"Choose your entire library or just a few photos. PhotoCleaner checks them on your device and asks before deleting." = "Elige algunas fotos o toda la fototeca. Se analizan en tu dispositivo y tú confirmas cada borrado.";
 "Cleanup complete" = "Limpieza completa";
 "Clear" = "Deseleccionar";
 "Close" = "Cerrar";
@@ -165,7 +166,7 @@
 "Haptics" = "Vibración";
 "High Quality" = "Alta calidad";
 "Higher resolution" = "Mayor resolución";
-"Hold to swap" = "Mantén pulsado para alternar";
+"Hold to swap" = "Mantén para alternar";
 "Home" = "Inicio";
 "Identical file contents" = "Contenido idéntico";
 "In Review" = "En la papelera";

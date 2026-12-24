@@ -67,11 +67,13 @@ struct ProgressWidgetView: View {
             case .accessoryRectangular:
                 VStack(alignment: .leading, spacing: 5) {
                     Label("Quick Clean", systemImage: "sparkles")
-                        .font(.headline)
+                        .font(.subheadline.bold())
                     ProgressView(value: Double(min(entry.count, entry.goal)), total: Double(entry.goal))
                     Text("\(entry.count) of \(entry.goal) today")
                         .font(.caption)
                 }
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
             default:
                 HomeWidget
             }
@@ -115,6 +117,8 @@ struct ProgressWidgetView: View {
                     Text(entry.count >= entry.goal ? "Daily goal reached" : "\(entry.goal - entry.count) left today")
                         .font(.subheadline)
                 }
+                .lineLimit(2)
+                .minimumScaleFactor(0.7)
             }
         }
         .foregroundStyle(.white)

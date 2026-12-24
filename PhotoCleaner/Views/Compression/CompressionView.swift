@@ -132,14 +132,21 @@ private struct CompressionThumbnail: View {
                 .overlay { PhotoImage(photo: item, style: .thumbnail) }
                 .overlay(alignment: .bottomLeading) {
                     if let protectionTitle {
-                        Label(protectionTitle, systemImage: "lock.fill")
-                            .font(.caption.bold())
-                            .padding(6)
-                            .background(.black.opacity(0.72), in: .capsule)
-                            .padding(6)
+                        HStack(spacing: 3) {
+                            Image(systemName: "lock.fill")
+                            Text(protectionTitle)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.65)
+                        }
+                        .font(.caption.bold())
+                        .padding(6)
+                        .background(.black.opacity(0.72), in: .capsule)
+                        .padding(6)
                     } else if let title = item.bytes?.fileSizeTitle ?? (item.isVideo ? item.durationTitle : nil) {
                         Text(title)
                             .font(.caption.bold())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.65)
                             .padding(6)
                             .background(.black.opacity(0.64), in: .capsule)
                             .padding(6)

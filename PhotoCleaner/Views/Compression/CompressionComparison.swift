@@ -57,6 +57,8 @@ struct CompressionComparison: View {
                     Text("After").padding(8).background(.black.opacity(0.65), in: .capsule)
                 }
                 .font(.caption.bold())
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .padding(12)
                 .allowsHitTesting(false)
             }

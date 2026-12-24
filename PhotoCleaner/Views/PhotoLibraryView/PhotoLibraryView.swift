@@ -41,31 +41,20 @@ struct PhotosLibraryView: View {
             if library.photos.isEmpty {
                 ContentUnavailableView("No photos yet", systemImage: "photo.stack", description: Text("Photos you add to your library will appear here."))
             } else {
-                HStack {
-                    if isSelecting {
-                        Text("\(idsSelected.count) selected")
-                    } else {
-                        Picker("Show", selection: $grouping) {
-                            ForEach(Grouping.allCases, id: \.self) { option in
-                                Text(LocalizedStringKey(option.rawValue)).tag(option)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        Text(items.count, format: .number)
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        ItemSummary.fixedSize()
+                        Spacer(minLength: 0)
+                        SelectionButton
                     }
-
-                    Spacer()
-
-                    Button(isSelecting ? "Cancel" : "Select", action: toggleSelection)
-                        .disabled(items.isEmpty && !isSelecting)
-                        .foregroundStyle(.white)
-                        .photoControlStyle()
-                        .controlSize(.large)
+                    VStack(alignment: .leading, spacing: 8) {
+                        ItemSummary
+                        SelectionButton
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .font(.headline)
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.55)
 
                 /*
                  */
@@ -86,6 +75,44 @@ struct PhotosLibraryView: View {
                 idsSelected.formIntersection(photos.map(\.id))
             }
         }
+    }
+
+    @ViewBuilder
+    private var ItemSummary: some View {
+        if isSelecting {
+            Text("\(idsSelected.count) selected")
+        } else {
+            HStack {
+                Menu {
+                    Picker("Show", selection: $grouping) {
+                        ForEach(Grouping.allCases, id: \.self) { option in
+                            Text(LocalizedStringKey(option.rawValue)).tag(option)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(LocalizedStringKey(grouping.rawValue))
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.caption.bold())
+                    }
+                }
+                .foregroundStyle(.tint)
+                .accessibilityLabel("Show")
+                .accessibilityValue(Text(LocalizedStringKey(grouping.rawValue)))
+                Text(items.count, format: .number)
+                    .fixedSize()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var SelectionButton: some View {
+        Button(isSelecting ? "Cancel" : "Select", action: toggleSelection)
+            .disabled(items.isEmpty && !isSelecting)
+            .foregroundStyle(.white)
+            .photoControlStyle()
+            .controlSize(.large)
     }
 
     @ViewBuilder

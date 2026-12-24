@@ -195,11 +195,20 @@ struct SwipeView: View {
                         .controlSize(.large)
                         .buttonBorderShape(.circle)
                 } else {
-                    Button(session.timeRemaining == nil ? session.title : String(localized: "Modes"), systemImage: "line.3.horizontal.decrease") {
+                    let title = session.timeRemaining == nil ? session.title : String(localized: "Modes")
+                    Button {
                         isChoosingSession = true
+                    } label: {
+                        ViewThatFits(in: .horizontal) {
+                            Label(title, systemImage: "line.3.horizontal.decrease")
+                            Text(title)
+                            Label("Modes", systemImage: "line.3.horizontal.decrease")
+                            Image(systemName: "line.3.horizontal.decrease")
+                        }
+                        .lineLimit(1)
                     }
                     .photoControlStyle()
-                    .lineLimit(1)
+                    .accessibilityLabel(title)
                 }
 
                 Spacer(minLength: 0)
@@ -207,10 +216,13 @@ struct SwipeView: View {
                 if let timerID = session.batch?.timerID {
                     SwipeTimerButton(timerID: timerID, canRun: canRunTimer, isPaused: $isTimerPaused)
                         .id(timerID)
+                        .layoutPriority(1)
                 } else if isFocused {
                     Text("\(session.countReviewed) / \(session.ids.count)")
                         .font(.subheadline.bold())
                         .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
                         .accessibilityLabel("\(session.countReviewed) of \(session.ids.count) reviewed")
                 } else if !sizeText.isAccessibilitySize {
                     UpcomingPhotos
@@ -284,9 +296,12 @@ struct SwipeView: View {
 
             Spacer(minLength: 0)
 
-            Label("\(library.volumeMarked.title)", systemImage: "trash.fill")
-                .foregroundStyle(PhotoCleanerStyle.pink)
-                .accessibilityLabel("\(session.idsMarked.count) in trash, \(library.volumeMarked.title)")
+            ViewThatFits(in: .horizontal) {
+                Label(library.volumeMarked.title, systemImage: "trash.fill")
+                Label("\(session.idsMarked.count)", systemImage: "trash.fill")
+            }
+            .foregroundStyle(PhotoCleanerStyle.pink)
+            .accessibilityLabel("\(session.idsMarked.count) in trash, \(library.volumeMarked.title)")
 
             Label("\(session.countKept)", systemImage: "checkmark.circle.fill")
                 .foregroundStyle(theme.light)

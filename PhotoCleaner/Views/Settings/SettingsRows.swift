@@ -82,7 +82,7 @@ struct SettingsRow: View {
     let color: Color
     let title: LocalizedStringKey
     var value: String?
-    var accessory = "chevron.right"
+    var accessory: String? = "chevron.right"
 
     /*
      MARK: - Body
@@ -111,12 +111,16 @@ struct SettingsRow: View {
                 Spacer(minLength: 0)
             }
 
-            Image(systemName: accessory)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
+            if let accessory {
+                Image(systemName: accessory)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
         }
         .foregroundStyle(.primary)
+        .lineLimit(nil)
+        .fixedSize(horizontal: false, vertical: true)
         .multilineTextAlignment(.leading)
         .padding(.vertical, 12)
         .contentShape(.rect)
@@ -150,9 +154,10 @@ struct SettingsToggle: View {
                         Text(detail)
                             .font(.footnote)
                             .foregroundStyle(PhotoCleanerStyle.secondaryText)
-                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
         .tint(theme.color)

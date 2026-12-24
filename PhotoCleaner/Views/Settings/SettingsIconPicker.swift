@@ -16,15 +16,9 @@ struct SettingsIconPicker: View {
      */
 
     var body: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: SettingsSymbol.spacing) {
-                SettingsSymbol(name: "app.badge.fill", color: .indigo)
-                Text("App icon")
-                Spacer()
-                Text(CleanerTheme(rawValue: icon)?.name ?? icon)
-                    .font(.subheadline)
-                    .foregroundStyle(PhotoCleanerStyle.secondaryText)
-            }
+        VStack(spacing: 0) {
+            SettingsRow(symbol: "app.badge.fill", color: .indigo, title: "App icon",
+                        value: CleanerTheme(rawValue: icon)?.name ?? icon, accessory: nil)
 
             /*
              */
@@ -63,7 +57,6 @@ struct SettingsIconPicker: View {
                 }
             }
         }
-        .padding(.top, 12)
         .padding(.bottom, 18)
     }
 }

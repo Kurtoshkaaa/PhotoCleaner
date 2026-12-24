@@ -71,7 +71,7 @@ struct SubscriptionOption: Identifiable {
     let savings: Int?
 
     var id: String { plan.id }
-    var price: String { "\(product.displayPrice)/\(plan.periodTitle)" }
+    var price: String { String(localized: "\(product.displayPrice)/\(plan.periodTitle)") }
 
     /*
      MARK: - Helpers

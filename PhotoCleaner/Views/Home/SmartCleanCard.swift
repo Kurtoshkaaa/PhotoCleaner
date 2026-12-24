@@ -134,8 +134,21 @@ struct SmartCleanCard: View {
 
     @ViewBuilder
     private var Actions: some View {
-        let layout = sizeText.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
-        layout {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                actionButtons(isStacked: false)
+            }
+            VStack(spacing: 10) {
+                actionButtons(isStacked: true)
+            }
+        }
+        .controlSize(.large)
+        .font(.headline)
+    }
+
+    @ViewBuilder
+    private func actionButtons(isStacked: Bool) -> some View {
+        Group {
             if plan.count > 0 {
                 Button {
                     previewAction(plan)
@@ -153,14 +166,13 @@ struct SmartCleanCard: View {
                 Button(action: library.startScan) {
                     Label(library.isScanPaused ? "Resume" : needsScan ? "Scan" : "Rescan",
                           systemImage: library.isScanPaused ? "play.fill" : "viewfinder")
-                        .frame(maxWidth: plan.count == 0 ? .infinity : nil)
+                        .frame(maxWidth: isStacked || plan.count == 0 ? .infinity : nil)
                 }
                 .photoControlStyle()
                 .accessibilityIdentifier("smart-scan")
             }
         }
-        .controlSize(.large)
-        .font(.headline)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder

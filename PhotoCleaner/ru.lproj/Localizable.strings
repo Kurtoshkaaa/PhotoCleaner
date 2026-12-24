@@ -11,6 +11,7 @@
 "%@, %@" = "%@, %@";
 "%@, %lld reviewed" = "%@, просмотрено %lld";
 "%@, then %@." = "%@, затем %@.";
+"%@/%@" = "%@ в %@";
 "%lld day streak" = "Дней подряд · %lld";
 "%lld deleted" = "Удалено %lld";
 "%lld in trash, %@" = "В корзине %lld, %@";
@@ -448,6 +449,6 @@
 "^[%lld photo](inflect: true) left" = "Осталось фото — %lld";
 "^[%lld photo](inflect: true) to review" = "Осталось фото — %lld";
 "iPhone storage" = "Память iPhone";
-"month" = "мес.";
-"week" = "нед.";
+"month" = "месяц";
+"week" = "неделю";
 "year" = "год";

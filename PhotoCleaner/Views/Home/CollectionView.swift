@@ -24,7 +24,12 @@ struct CollectionView: View {
                     kind.needsScan,
                     library.scan == nil || (items.isEmpty && (library.scanProgress != nil || library.isScanPaused))
                 {
-                    ScanPrompt
+                    ScrollView {
+                        VStack(spacing: 16) { ScanPrompt }
+                    }
+                    .defaultScrollAnchor(.center, for: .alignment)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .scrollIndicators(.hidden)
                 } else if items.isEmpty {
                     ContentUnavailableView("No matches", systemImage: kind.symbol, description: Text(explanation))
                 } else if kind.isGrouped {

@@ -52,11 +52,9 @@ struct CleanupSummary: View {
                 }
                 .buttonStyle(PhotoActionStyle())
 
-                let layout = sizeText.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
-                layout {
-                    Button("Keep swiping", systemImage: "rectangle.stack", action: navigation.showSwipe)
-                    Button("Share result", systemImage: "square.and.arrow.up") { isSharing = true }
-                        .accessibilityIdentifier("cleanup-share")
+                ViewThatFits(in: .horizontal) {
+                    HStack { ResultActions }
+                    VStack { ResultActions }
                 }
                 .font(.subheadline.bold())
                 .photoControlStyle()
@@ -70,6 +68,13 @@ struct CleanupSummary: View {
         .sheet(isPresented: $isSharing) {
             CleanupSharePreview(deleted: result.count, volume: result.volume.title, reviewed: progress.today)
         }
+    }
+
+    @ViewBuilder
+    private var ResultActions: some View {
+        Button("Keep swiping", systemImage: "rectangle.stack", action: navigation.showSwipe)
+        Button("Share result", systemImage: "square.and.arrow.up") { isSharing = true }
+            .accessibilityIdentifier("cleanup-share")
     }
 
     @ViewBuilder
@@ -107,7 +112,7 @@ struct CleanupSummary: View {
     @ViewBuilder
     private var Statistics: some View {
         VStack(spacing: 14) {
-            let layout = sizeText.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout())
+            let layout = sizeText >= .xxLarge ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout())
             layout {
                 statistic(progress.today, title: "Seen today", color: .white)
                 statistic(result.kept, title: "Kept in set", color: theme.light)

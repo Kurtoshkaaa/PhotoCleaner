@@ -56,13 +56,14 @@ struct ActivityView: View {
                     Button("Previous month", systemImage: "chevron.left") { changeMonth(-1) }
                     Spacer()
                     Text(start, format: .dateTime.month(.wide).year()).bold()
+                        .multilineTextAlignment(.center)
                     Spacer()
                     Button("Next month", systemImage: "chevron.right") { changeMonth(1) }
                         .disabled(calendar.isDate(month, equalTo: .now, toGranularity: .month))
                 }
                 .labelStyle(.iconOnly)
                 .photoControlStyle()
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 7)) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 4), count: 7)) {
                     ForEach(0..<7, id: \.self) { index in
                         Text(calendar.veryShortStandaloneWeekdaySymbols[(calendar.firstWeekday + index - 1) % 7])
                             .font(.caption).foregroundStyle(.secondary)
@@ -71,10 +72,15 @@ struct ActivityView: View {
                     ForEach(days, id: \.self) { day in
                         let date = calendar.date(byAdding: .day, value: day - 1, to: start) ?? start
                         let count = progress.count(on: date)
-                        Text("\(day)")
-                            .font(.caption.bold())
-                            .frame(maxWidth: .infinity)
+                        Color.clear
                             .aspectRatio(1, contentMode: .fit)
+                            .overlay {
+                                Text(day, format: .number)
+                                    .font(.caption.bold())
+                                    .monospacedDigit()
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.5)
+                            }
                             .background(theme.color.opacity(count == 0 ? 0 : count < dailyGoal ? 0.45 : 1), in: .circle)
                             .accessibilityLabel("\(date.formatted(date: .long, time: .omitted)), \(count) reviewed")
                     }

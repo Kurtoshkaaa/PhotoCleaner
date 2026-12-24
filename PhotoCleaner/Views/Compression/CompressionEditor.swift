@@ -135,8 +135,9 @@ struct CompressionEditor: View {
                     } else {
                         Text(item.detailTitle)
                             .font(.footnote.bold())
+                            .multilineTextAlignment(.center)
                             .padding(10)
-                            .background(.black.opacity(0.7), in: .capsule)
+                            .background(.black.opacity(0.7), in: .rect(cornerRadius: 20))
                             .padding(12)
                     }
                 }
@@ -156,6 +157,8 @@ struct CompressionEditor: View {
             } label: {
                 HStack {
                     Label(recipe.preset.title, systemImage: "slider.horizontal.3")
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     Image(systemName: "chevron.up.chevron.down")
                 }

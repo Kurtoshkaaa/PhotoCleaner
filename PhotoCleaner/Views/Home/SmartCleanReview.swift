@@ -100,22 +100,31 @@ struct SmartCleanReview: View {
     @ViewBuilder
     private func section(_ suggestion: SmartCleanPlan.Suggestion) -> some View {
         let isSelected = suggestion.items.allSatisfy { idsSelected.contains($0.id) }
+        let heading = VStack(alignment: .leading, spacing: 4) {
+            Text(suggestion.kind.title)
+                .font(.system(.title3, design: .rounded, weight: .bold))
+                .accessibilityAddTraits(.isHeader)
+            Text("\(suggestion.items.count) · \(suggestion.volume.title)")
+                .font(.subheadline)
+                .foregroundStyle(PhotoCleanerStyle.secondaryText)
+        }
+        let button = Button(isSelected ? "Clear" : "Select all") {
+            setSelection(!isSelected, for: suggestion)
+        }
+        .photoControlStyle()
+        .accessibilityLabel("\(isSelected ? String(localized: "Clear") : String(localized: "Select all")) \(suggestion.kind.title)")
+
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(suggestion.kind.title)
-                        .font(.system(.title3, design: .rounded, weight: .bold))
-                        .accessibilityAddTraits(.isHeader)
-                    Text("\(suggestion.items.count) · \(suggestion.volume.title)")
-                        .font(.subheadline)
-                        .foregroundStyle(PhotoCleanerStyle.secondaryText)
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    heading.fixedSize()
+                    Spacer()
+                    button.fixedSize()
                 }
-                Spacer()
-                Button(isSelected ? "Clear" : "Select all") {
-                    setSelection(!isSelected, for: suggestion)
+                VStack(alignment: .leading, spacing: 8) {
+                    heading
+                    button
                 }
-                .photoControlStyle()
-                .accessibilityLabel("\(isSelected ? String(localized: "Clear") : String(localized: "Select all")) \(suggestion.kind.title)")
             }
 
             /*

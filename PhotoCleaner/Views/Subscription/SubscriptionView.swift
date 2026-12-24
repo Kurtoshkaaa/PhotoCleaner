@@ -70,6 +70,8 @@ struct SubscriptionView: View {
             }
             .font(.subheadline.bold())
             .foregroundStyle(theme.light)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.vertical, 12)
             .accessibilityIdentifier("subscription-restore")
 
@@ -104,7 +106,10 @@ struct SubscriptionView: View {
                 .animation(.spring(duration: 0.48), value: hasAppeared)
                 .accessibilityHidden(true)
 
-            HStack(spacing: 9) {
+            let layout = sizeText.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: 9))
+                : AnyLayout(HStackLayout(spacing: 9))
+            layout {
                 Text("PhotoCleaner")
                     .font(.system(.largeTitle, design: .rounded, weight: .heavy))
                 Text("PRO")
@@ -125,6 +130,7 @@ struct SubscriptionView: View {
             }
             .labelStyle(SubscriptionBenefitStyle())
             .font(.subheadline.weight(.medium))
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -205,14 +211,22 @@ struct SubscriptionView: View {
                 }
             }
 
-            HStack(spacing: 24) {
-                Link("Terms of Use", destination: ReleaseConfiguration.terms)
-                Link("Privacy Policy", destination: ReleaseConfiguration.privacy)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 24) { LegalLinks }
+                    .fixedSize(horizontal: true, vertical: false)
+                VStack(spacing: 12) { LegalLinks }
             }
             .font(.footnote.weight(.medium))
             .foregroundStyle(theme.light)
+            .multilineTextAlignment(.center)
             .padding(.vertical, 9)
         }
+    }
+
+    @ViewBuilder
+    private var LegalLinks: some View {
+        Link("Terms of Use", destination: ReleaseConfiguration.terms)
+        Link("Privacy Policy", destination: ReleaseConfiguration.privacy)
     }
 
     /*
@@ -233,6 +247,7 @@ private struct SubscriptionBenefitStyle: LabelStyle {
      */
 
     @Environment(\.cleanerTheme) private var theme
+    @ScaledMetric(relativeTo: .subheadline) private var iconWidth: CGFloat = 23
 
     /*
      MARK: - Body
@@ -240,7 +255,7 @@ private struct SubscriptionBenefitStyle: LabelStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 12) {
-            configuration.icon.frame(width: 23).foregroundStyle(theme.light)
+            configuration.icon.frame(width: iconWidth).foregroundStyle(theme.light)
             configuration.title
         }
     }

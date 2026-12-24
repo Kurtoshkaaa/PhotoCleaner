@@ -105,9 +105,13 @@ struct SwipeHistoryView: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
-                        Label(isMarked ? "In trash" : "Kept", systemImage: isMarked ? "trash.fill" : "checkmark.circle.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(isMarked ? PhotoCleanerStyle.pink : theme.light)
+                        let status: LocalizedStringKey = isMarked ? "In trash" : "Kept"
+                        ViewThatFits(in: .horizontal) {
+                            Label(status, systemImage: isMarked ? "trash.fill" : "checkmark.circle.fill")
+                            Text(status)
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(isMarked ? PhotoCleanerStyle.pink : theme.light)
                     }
                 }
                 .multilineTextAlignment(.leading)

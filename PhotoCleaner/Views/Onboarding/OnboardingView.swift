@@ -27,14 +27,16 @@ struct OnboardingView: View {
             Header
 
             GeometryReader { geometry in
+                let isCompact = geometry.size.height < 520
+                let shouldLeadWithText = sizeText.isAccessibilitySize || (isCompact && sizeText >= .xxLarge)
                 ScrollView {
-                    VStack(spacing: 26) {
-                        if sizeText.isAccessibilitySize { Introduction }
+                    VStack(spacing: isCompact ? 16 : 26) {
+                        if shouldLeadWithText { Introduction }
 
                         Artwork
-                            .frame(maxWidth: min(360, max(260, geometry.size.height * 0.6)))
+                            .frame(maxWidth: min(360, geometry.size.height * (isCompact ? 0.54 : 0.6)))
 
-                        if !sizeText.isAccessibilitySize { Introduction }
+                        if !shouldLeadWithText { Introduction }
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)

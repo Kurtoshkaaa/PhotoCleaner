@@ -31,7 +31,10 @@ struct SettingsProCard: View {
                  */
 
                 VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 6) {
+                    let layout = sizeText.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                        : AnyLayout(HStackLayout(spacing: 6))
+                    layout {
                         Text("PhotoCleaner")
                             .font(.system(.title3, design: .rounded, weight: .bold))
                         Text("PRO")
@@ -41,7 +44,7 @@ struct SettingsProCard: View {
                             .background(.white.opacity(0.22), in: .capsule)
                     }
                     .lineLimit(1)
-                    .minimumScaleFactor(0.72)
+                    .minimumScaleFactor(0.6)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("PhotoCleaner Pro")
 
@@ -57,6 +60,7 @@ struct SettingsProCard: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
                 .multilineTextAlignment(.leading)
 
                 /*
@@ -64,7 +68,7 @@ struct SettingsProCard: View {
 
                 Image(systemName: "chevron.right")
                     .font(.subheadline.bold())
-                    .frame(width: 30, height: 30)
+                    .frame(minWidth: 30, minHeight: 30)
                     .background(.white.opacity(0.14), in: .circle)
                     .accessibilityHidden(true)
             }

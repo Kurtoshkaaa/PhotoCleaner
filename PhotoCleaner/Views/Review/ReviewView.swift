@@ -30,19 +30,18 @@ struct ReviewView: View {
             } else if countMarked == 0 {
                 EmptyTrash
             } else {
-                HStack {
-                    Text("\(countMarked) · \(library.volumeMarked.title)")
-                        .foregroundStyle(.secondary)
-
-                    Spacer()
-
-                    Button("Keep all", action: keepAll)
-                        .photoControlStyle()
-                        .controlSize(.large)
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        SelectionSize
+                        Spacer()
+                        KeepAllButton
+                    }
+                    VStack {
+                        SelectionSize
+                        KeepAllButton
+                    }
                 }
                 .font(.headline)
-                .lineLimit(1)
-                .minimumScaleFactor(0.55)
 
                 /*
                  */
@@ -53,6 +52,20 @@ struct ReviewView: View {
         }
         .onDisappear { result = nil }
         .sensoryFeedback(.success, trigger: result?.count) { _, count in count != nil }
+    }
+
+    @ViewBuilder
+    private var SelectionSize: some View {
+        Text("\(countMarked) · \(library.volumeMarked.title)")
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+    }
+
+    @ViewBuilder
+    private var KeepAllButton: some View {
+        Button("Keep all", action: keepAll)
+            .photoControlStyle()
+            .controlSize(.large)
     }
 
     @ViewBuilder
