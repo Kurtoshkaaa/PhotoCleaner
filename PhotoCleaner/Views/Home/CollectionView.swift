@@ -1,3 +1,4 @@
+import Photos
 import SwiftUI
 
 struct CollectionView: View {
@@ -11,7 +12,17 @@ struct CollectionView: View {
     @EnvironmentObject private var navigation: RootViewModel
     @Environment(\.dismiss) private var dismiss
 
-    private var items: [PhotoItem] { library.catalog.collections[kind, default: []] }
+    @State private var daysOld = 90
+
+    private var items: [PhotoItem] {
+        let source = library.catalog.collections[kind, default: []]
+        guard
+            kind == .oldScreenshots,
+            let cutoff = Calendar.current.date(byAdding: .day, value: -daysOld, to: .now)
+        else { return source }
+
+        return source.filter { ($0.asset.creationDate ?? .now) < cutoff }
+    }
 
     /*
      MARK: - Body
@@ -20,8 +31,17 @@ struct CollectionView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 16) {
+                if kind == .oldScreenshots {
+                    Picker("Older than", selection: $daysOld) {
+                        ForEach([90, 180, 365], id: \.self) { days in
+                            Text("\(days) days").tag(days)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
                 if
                     kind.needsScan,
+                    (CollectionKind.insights.contains(kind) && library.scan?.categories == nil) ||
                     library.scan == nil || (items.isEmpty && (library.scanProgress != nil || library.isScanPaused))
                 {
                     ScrollView {
@@ -36,7 +56,8 @@ struct CollectionView: View {
                     ComparisonView(groups: library.catalog.groups[kind, default: []], isExact: kind == .duplicates)
                 } else {
                     Text(explanation).font(.footnote).foregroundStyle(.secondary)
-                    Text("\(items.count) items · \(library.catalog.volumes[kind]?.title ?? "")").font(.headline)
+                    let volume = kind == .oldScreenshots ? MediaVolume(items) : library.catalog.volumes[kind]
+                    Text("\(items.count) items · \(volume?.title ?? "")").font(.headline)
                     PhotoGrid(photos: items, idsSelected: .constant([]))
                     if items.contains(where: { !library.isProtected($0) }) {
                         Button("Swipe collection", systemImage: "rectangle.stack.fill") {
@@ -83,6 +104,9 @@ struct CollectionView: View {
 
     private var explanation: LocalizedStringKey {
         switch kind {
+        case .shortVideos: "Videos shorter than 10 seconds."
+        case .largePhotos: "Photos of 10 MB or more. Scan to measure unknown sizes."
+        case .documents, .receipts, .tickets, .codes, .memes, .dark, .bright: "Estimated on this device. Check each item before deleting."
         case .large: "Videos of 50 MB or more, largest first. Scan to check unknown local sizes."
         case .older: "Photos taken more than a year ago."
         case .blurry: "Possible blur or low detail. Check each shot before deleting."

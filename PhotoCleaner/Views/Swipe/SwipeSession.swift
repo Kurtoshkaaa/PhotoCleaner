@@ -98,7 +98,7 @@ nonisolated struct SwipeSession: Codable {
     var progress: ReviewActivity { activity ?? ReviewActivity() }
 
     var idsVisible: [String] {
-        isTimeUp ? [] : Array(ids.dropFirst(indexCurrent).lazy.filter { !isReviewed($0) }.prefix(2))
+        isTimeUp ? [] : Array(ids.dropFirst(indexCurrent).lazy.filter { !isReviewed($0) }.prefix(3))
     }
 
     var idsUpcoming: [String] {

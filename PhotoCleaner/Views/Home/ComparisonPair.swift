@@ -149,7 +149,7 @@ struct ComparisonPair: View {
             }
 
             Label("Hold to swap", systemImage: "arrow.left.arrow.right")
-                .foregroundStyle(isComparing ? .white : theme.light)
+                .foregroundStyle(isComparing ? .primary : theme.light)
                 .padding(.vertical, 13)
                 .frame(maxWidth: .infinity)
                 .contentShape(.rect)

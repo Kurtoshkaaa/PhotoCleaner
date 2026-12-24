@@ -7,7 +7,9 @@ struct ActivityView: View {
      */
 
     let progress: ReviewActivity
+    @EnvironmentObject private var library: PhotosLibraryViewModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.cleanerTheme) private var theme
     @AppStorage("dailyReviewGoal") private var dailyGoal = 20
     @State private var month = Date.now
@@ -35,6 +37,7 @@ struct ActivityView: View {
                     achievement("Daily goal", goal: dailyGoal, count: progress.today)
                     achievement("Three in a row", goal: 3, count: progress.streak)
                     achievement("Century", goal: 100, count: progress.total)
+                    achievement("First gigabyte", goal: 1000, count: Int(library.ledger.total / 1_000_000), isVolume: true)
                 }
                 .padding(20)
             }
@@ -95,12 +98,17 @@ struct ActivityView: View {
      MARK: - Helpers
      */
 
-    private func achievement(_ title: LocalizedStringKey, goal: Int, count: Int) -> some View {
+    private func achievement(_ title: LocalizedStringKey, goal: Int, count: Int, isVolume: Bool = false) -> some View {
         HStack {
             Label(title, systemImage: count >= goal ? "medal.fill" : "lock.fill")
-                .foregroundStyle(count >= goal ? Color.yellow : Color.secondary)
+                .foregroundStyle(count >= goal ? (scheme == .light ? Color(red: 0.55, green: 0.33, blue: 0.04) : .yellow) : Color.secondary)
             Spacer()
-            Text("\(min(count, goal))/\(goal)").monospacedDigit()
+            if isVolume {
+                Text("\(min(count, goal)) / \(goal) MB")
+                    .monospacedDigit()
+            } else {
+                Text("\(min(count, goal))/\(goal)").monospacedDigit()
+            }
         }
     }
 

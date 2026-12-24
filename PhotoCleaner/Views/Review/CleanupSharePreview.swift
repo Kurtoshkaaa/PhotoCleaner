@@ -13,6 +13,7 @@ struct CleanupSharePreview: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.cleanerTheme) private var theme
     @State private var image: Image?
+    @State private var isStory = false
     @State private var hasFailed = false
 
     /*
@@ -23,6 +24,12 @@ struct CleanupSharePreview: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 18) {
+                    Picker("Format", selection: $isStory) {
+                        Text("Card").tag(false)
+                        Text("Story").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: isStory) { renderCard() }
                     if let image {
                         image
                             .resizable()
@@ -86,7 +93,7 @@ struct CleanupSharePreview: View {
         .multilineTextAlignment(.center)
         .foregroundStyle(.white)
         .padding(24)
-        .frame(width: 360)
+        .frame(width: 360, height: isStory ? 640 : nil)
         .background(.linearGradient(colors: [theme.color, PhotoCleanerStyle.surface, PhotoCleanerStyle.background],
                                     startPoint: .topLeading, endPoint: .bottomTrailing))
     }

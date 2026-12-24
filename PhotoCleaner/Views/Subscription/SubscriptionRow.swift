@@ -22,7 +22,7 @@ struct SubscriptionRow: View {
         HStack(spacing: 11) {
             Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                 .font(.title2)
-                .foregroundStyle(isSelected ? theme.light : .white.opacity(0.42))
+                .foregroundStyle(isSelected ? theme.light : .primary.opacity(0.42))
                 .contentTransition(.symbolEffect(.replace))
                 .accessibilityHidden(true)
 
@@ -80,7 +80,7 @@ struct SubscriptionRow: View {
                 .font(.caption.bold())
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
-                .background(.white.opacity(0.16), in: .capsule)
+                .background(.primary.opacity(0.12), in: .capsule)
         }
     }
 

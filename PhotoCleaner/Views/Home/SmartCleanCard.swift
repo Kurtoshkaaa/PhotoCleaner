@@ -11,10 +11,11 @@ struct SmartCleanCard: View {
     @Environment(\.dynamicTypeSize) private var sizeText
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
 
+    @State private var isChoosingGoal = false
     let previewAction: (SmartCleanPlan) -> Void
 
     private var plan: SmartCleanPlan { library.smartClean }
-    private var needsScan: Bool { library.scan == nil || library.scan?.isPartial == true }
+    private var needsScan: Bool { library.scan?.categories == nil || library.scan?.isPartial == true }
 
     /*
      MARK: - Body
@@ -22,6 +23,7 @@ struct SmartCleanCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
+            StorageDashboard(isChoosingGoal: $isChoosingGoal)
             HStack(spacing: 4) {
                 VStack(alignment: .leading, spacing: 8) {
                     Label("Smart Clean", systemImage: "sparkles")
@@ -37,7 +39,7 @@ struct SmartCleanCard: View {
                     Image(.onboardingImageStep3)
                         .resizable()
                         .scaledToFit()
-                        .frame(width: 114)
+                        .frame(width: 94)
                         .accessibilityHidden(true)
                 }
             }
@@ -59,10 +61,11 @@ struct SmartCleanCard: View {
             }
         }
         .foregroundStyle(.white)
+        .environment(\.colorScheme, .dark)
         .padding(19)
         .background {
             RoundedRectangle(cornerRadius: 30)
-                .fill(.linearGradient(colors: [theme.color, theme.color.opacity(0.4), PhotoCleanerStyle.surface],
+                .fill(.linearGradient(colors: [theme.color, theme.color.mix(with: PhotoCleanerStyle.surface, by: 0.7), PhotoCleanerStyle.surface],
                                       startPoint: .topLeading, endPoint: .bottomTrailing))
             RadialGradient(colors: [PhotoCleanerStyle.pink.opacity(0.32), .clear],
                            center: .trailing, startRadius: 3, endRadius: 185)
@@ -73,6 +76,7 @@ struct SmartCleanCard: View {
                 .strokeBorder(.linearGradient(colors: [.white.opacity(0.38), .white.opacity(0.06)],
                                               startPoint: .topLeading, endPoint: .bottomTrailing))
         }
+        .sheet(isPresented: $isChoosingGoal) { SpaceGoalView() }
         .animation(isMotionReduced ? nil : .snappy(duration: 0.28), value: plan.volume.bytes)
     }
 
@@ -107,7 +111,7 @@ struct SmartCleanCard: View {
     @ViewBuilder
     private var Recommendations: some View {
         VStack(spacing: 8) {
-            ForEach(plan.suggestions.prefix(3)) { suggestion in
+            ForEach(plan.suggestions.prefix(2)) { suggestion in
                 HStack(spacing: 9) {
                     Image(systemName: suggestion.kind.symbol)
                         .frame(width: 20)
@@ -124,8 +128,8 @@ struct SmartCleanCard: View {
                 .font(.subheadline)
                 .accessibilityElement(children: .combine)
             }
-            if plan.suggestions.count > 3 {
-                Text("+ \(plan.suggestions.count - 3) more categories")
+            if plan.suggestions.count > 2 {
+                Text("+ \(plan.suggestions.count - 2) more categories")
                     .font(.footnote)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }

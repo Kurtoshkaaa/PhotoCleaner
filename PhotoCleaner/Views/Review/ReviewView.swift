@@ -13,7 +13,14 @@ struct ReviewView: View {
     @AppStorage("swipeReversed") private var isReversed = false
     @State private var isConfirmationPresented = false
     @State private var result: CleanupResult?
+    @State private var isSessionOnly = false
+    @State private var isBySize = false
     @State private var idsPending = Set<String>()
+
+    private var hasImportantFiles: Bool {
+        !library.session.idsMarked.isDisjoint(with: library.catalog.idsImportant)
+            || library.session.idsMarked.contains { library.getItem($0)?.isFavorite == true }
+    }
 
     private var countMarked: Int {
         library.session.idsMarked.count
@@ -46,8 +53,21 @@ struct ReviewView: View {
                 /*
                  */
 
-                PhotoGrid(photos: library.photosMarked, isReview: true, idsSelected: .constant([]))
-                DeleteBar
+                let items = library.photosMarked.filter { !isSessionOnly || library.idsSessionMarked.contains($0.id) }
+                let copies = Set(library.session.duplicateMatches?.keys.map { $0 } ?? [])
+                let sections = ReviewGroup.sections(items, copies: copies, bySize: isBySize)
+                ReviewOptions
+                if items.isEmpty {
+                    ContentUnavailableView("No files from this session", systemImage: "clock")
+                } else {
+                    PhotoGrid(photos: items, sections: sections, isReview: true, idsSelected: .constant([]))
+                }
+                if isSessionOnly {
+                    Button("Show all before deleting") { isSessionOnly = false }
+                        .buttonStyle(PhotoActionStyle())
+                } else {
+                    DeleteBar
+                }
             }
         }
         .onDisappear { result = nil }
@@ -55,15 +75,35 @@ struct ReviewView: View {
     }
 
     @ViewBuilder
+    private var ReviewOptions: some View {
+        HStack {
+            Toggle("This session", isOn: $isSessionOnly)
+                .toggleStyle(.button)
+                .accessibilityIdentifier("review-session")
+            Spacer()
+            Menu {
+                Picker("Sort by", selection: $isBySize) {
+                    Text("Newest first").tag(false)
+                    Text("Largest first").tag(true)
+                }
+            } label: {
+                Label(isBySize ? "Largest first" : "Newest first", systemImage: "arrow.up.arrow.down")
+            }
+        }
+        .font(.subheadline.bold())
+    }
+
+    @ViewBuilder
     private var SelectionSize: some View {
-        Text("\(countMarked) · \(library.volumeMarked.title)")
+        let volume = isSessionOnly ? MediaVolume(library.idsSessionMarked.compactMap(library.getItem)) : library.volumeMarked
+        Text("\(isSessionOnly ? library.idsSessionMarked.count : countMarked) · \(volume.title)")
             .foregroundStyle(.secondary)
             .multilineTextAlignment(.center)
     }
 
     @ViewBuilder
     private var KeepAllButton: some View {
-        Button("Keep all", action: keepAll)
+        Button(isSessionOnly ? "Keep session" : "Keep all", action: keepAll)
             .photoControlStyle()
             .controlSize(.large)
     }
@@ -71,7 +111,11 @@ struct ReviewView: View {
     @ViewBuilder
     private var DeleteBar: some View {
         VStack(spacing: 14) {
-            if !sizeText.isAccessibilitySize {
+            if hasImportantFiles {
+                Label("Check important items before deleting.", systemImage: "exclamationmark.shield.fill")
+                    .font(.subheadline.bold())
+                    .multilineTextAlignment(.center)
+            } else if !sizeText.isAccessibilitySize {
                 Text("Tap an item to preview it or \(Image(systemName: "arrow.uturn.backward")) to keep it.")
                     .font(.subheadline)
                     .multilineTextAlignment(.center)
@@ -96,7 +140,11 @@ struct ReviewView: View {
                 Button("Delete", role: .destructive, action: deletePhotos)
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("You can recover deleted photos in the Photos app.")
+                if hasImportantFiles {
+                    Text("Your selection includes favorites or possible documents, tickets, receipts or QR codes. Check that you no longer need them.")
+                } else {
+                    Text("You can recover deleted photos in the Photos app.")
+                }
             }
         }
         .padding(.bottom, 16)
@@ -130,12 +178,13 @@ struct ReviewView: View {
      */
 
     private func keepAll() {
-        library.review(library.session.idsMarked, decision: .keep)
+        library.review(isSessionOnly ? library.idsSessionMarked : library.session.idsMarked, decision: .keep)
+        isSessionOnly = false
     }
 
     private func requestDeletion() {
         idsPending = library.session.idsMarked
-        if shouldConfirmDelete {
+        if shouldConfirmDelete || hasImportantFiles {
             isConfirmationPresented = true
         } else {
             deletePhotos()

@@ -17,6 +17,8 @@ struct HomeView: View {
     @State private var isCompressing = false
     @State private var planSelected: SmartCleanPlan?
     @State private var collectionSelected: CollectionKind?
+    @State private var collectionFilter = CollectionFilter.highlights
+    @State private var isReportPresented = false
     @State private var isActivityPresented = false
 
     private var session: SwipeSession { library.session }
@@ -33,10 +35,7 @@ struct HomeView: View {
                         EmptyLibrary
                     } else {
                         SmartCleanCard { planSelected = $0 }
-                        QuickClean
-                        Tools
                     }
-                    Storage
 
                     if
                         !session.idsVisible.isEmpty,
@@ -61,7 +60,13 @@ struct HomeView: View {
                      */
 
                     if !library.photos.isEmpty {
+                        if session.batch == nil || session.isQuick || session.idsVisible.isEmpty {
+                            QuickClean
+                        }
+                        Tools
+                        ReportLink
                         ScanHeader
+                        CollectionFilters
                         Collections
                         Memories
                     }
@@ -82,6 +87,7 @@ struct HomeView: View {
             .sheet(item: $collectionSelected) { kind in
                 CollectionView(kind: kind)
             }
+            .sheet(isPresented: $isReportPresented) { WeeklyReportView() }
             .sheet(isPresented: $isActivityPresented) {
                 ActivityView(progress: session.progress)
             }
@@ -104,40 +110,6 @@ struct HomeView: View {
         .padding(20)
         .frame(maxWidth: .infinity)
         .photoGlass(in: .rect(cornerRadius: 28))
-    }
-
-    @ViewBuilder
-    private var Storage: some View {
-        if let storage = library.storage {
-            let layout = sizeText.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 14))
-            Button(action: navigation.showReview) {
-                layout {
-                    StorageRing(snapshot: storage, isCompact: true)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("iPhone storage")
-                            .font(.headline)
-                        Text("\(storage.free.fileSizeTitle) free of \(storage.total.fileSizeTitle)")
-                            .font(.footnote)
-                            .foregroundStyle(PhotoCleanerStyle.secondaryText)
-                            .contentTransition(.numericText())
-                            .animation(isMotionReduced ? nil : .snappy, value: storage.free)
-                        Label(session.idsMarked.isEmpty ? "Review trash" : "Review · \(library.volumeMarked.title)", systemImage: "trash.fill")
-                            .font(.footnote.bold())
-                            .foregroundStyle(theme.light)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    if !sizeText.isAccessibilitySize {
-                        Image(systemName: "chevron.right")
-                            .font(.subheadline.bold())
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .multilineTextAlignment(.leading)
-                .padding(16)
-                .photoGlass(in: .rect(cornerRadius: 24), isInteractive: true)
-            }
-            .buttonStyle(.plain)
-        }
     }
 
     @ViewBuilder
@@ -209,6 +181,28 @@ struct HomeView: View {
     }
 
     @ViewBuilder
+    private var ReportLink: some View {
+        Button { isReportPresented = true } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "chart.xyaxis.line")
+                    .font(.title2.bold()).foregroundStyle(theme.light)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Weekly report").font(.headline)
+                    Text("Unreviewed this week · \(library.weekly.items.count)")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.footnote.bold())
+            }
+            .multilineTextAlignment(.leading)
+            .padding(16)
+            .photoGlass(in: .rect(cornerRadius: 22), isInteractive: true)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("weekly-report")
+    }
+
+    @ViewBuilder
     private var ScanHeader: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -240,8 +234,32 @@ struct HomeView: View {
     }
 
     @ViewBuilder
+    private var CollectionFilters: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(CollectionFilter.allCases, id: \.self) { filter in
+                    let isSelected = collectionFilter == filter
+                    Button {
+                        collectionFilter = filter
+                    } label: {
+                        Text(LocalizedStringKey(filter.rawValue))
+                            .font(.subheadline.bold())
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                            .foregroundStyle(isSelected ? Color.white : Color.primary)
+                            .photoGlass(in: .capsule, tint: isSelected ? theme.color : nil, isInteractive: true)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    @ViewBuilder
     private var Collections: some View {
-        let kinds = CollectionKind.allCases.filter { $0 != .photos && $0 != .memories }
+        let kinds = collectionFilter.kinds
         let columns = sizeText.isAccessibilitySize ? 1 : 2
         LazyVStack(spacing: 12) {
             ForEach(Array(stride(from: 0, to: kinds.count, by: columns)), id: \.self) { start in
@@ -249,7 +267,9 @@ struct HomeView: View {
                     ForEach(kinds[start...].prefix(columns)) { kind in
                         let items = library.catalog.collections[kind, default: []]
                         Button { collectionSelected = kind } label: {
-                            CollectionTile(kind: kind, items: items, volume: library.catalog.volumes[kind], isPending: kind.needsScan && library.scan == nil)
+                            let isPending = (kind.needsScan && library.scan == nil) ||
+                                (CollectionKind.insights.contains(kind) && library.scan?.categories == nil)
+                            CollectionTile(kind: kind, items: items, volume: library.catalog.volumes[kind], isPending: isPending)
                         }
                         .buttonStyle(.plain)
                     }

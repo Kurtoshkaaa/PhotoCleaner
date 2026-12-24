@@ -158,7 +158,7 @@ struct OnboardingView: View {
         HStack(spacing: 7) {
             ForEach(OnboardingState.allCases, id: \.self) { step in
                 Capsule()
-                    .fill(step == viewModel.state ? PhotoCleanerStyle.lavender : .white.opacity(0.22))
+                    .fill(step == viewModel.state ? theme.light : .primary.opacity(0.22))
                     .frame(width: step == viewModel.state ? 26 : 8, height: 8)
             }
         }

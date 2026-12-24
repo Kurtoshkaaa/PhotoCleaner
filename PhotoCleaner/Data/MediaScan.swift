@@ -22,7 +22,9 @@ nonisolated enum MediaScan {
         let versions = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0.asset.modificationDate ?? .distantPast) })
         var records = try await cache.begin(identifier, versions: versions)
         var changes = [String: MediaScanRecord]()
-        let pending = items.filter { records[$0.id]?.isUnavailable != false }
+        let pending = items.filter {
+            records[$0.id]?.isUnavailable != false || (!$0.isVideo && records[$0.id]?.categories == nil)
+        }
         let reused = items.count - pending.count
         let total = max(1, items.count)
         let manager = PHImageManager.default()
@@ -185,14 +187,16 @@ nonisolated enum MediaScan {
 
         if
             !item.isVideo,
-            record.sample == nil
+            record.sample == nil || record.categories == nil
         {
             try Task.checkCancellation()
-            if let image = await thumbnail(item, side: 240, manager: manager, options: options) {
+            if let image = await thumbnail(item, side: 640, manager: manager, options: options) {
+                try Task.checkCancellation()
                 record.sample = autoreleasepool { MediaSample(item: item, image: image) }
+                record.categories = autoreleasepool { PhotoInsights.classify(image) }
             }
             try Task.checkCancellation()
-            if record.sample == nil { record.isUnavailable = true }
+            if record.sample == nil || record.categories == nil { record.isUnavailable = true }
         }
         return record
     }

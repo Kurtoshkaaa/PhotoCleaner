@@ -25,7 +25,7 @@ struct StorageRing: View {
             Circle()
                 .trim(from: 0, to: hasAppeared ? snapshot.fraction : initial?.fraction ?? 0)
                 .stroke(
-                    AngularGradient(colors: [theme.light, theme.color, PhotoCleanerStyle.pink, .orange], center: .center),
+                    AngularGradient(colors: [.white, theme.light, PhotoCleanerStyle.pink, .orange], center: .center),
                     style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
                 )
                 .rotationEffect(.degrees(-90))

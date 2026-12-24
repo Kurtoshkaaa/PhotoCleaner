@@ -110,7 +110,7 @@ struct PhotosLibraryView: View {
     private var SelectionButton: some View {
         Button(isSelecting ? "Cancel" : "Select", action: toggleSelection)
             .disabled(items.isEmpty && !isSelecting)
-            .foregroundStyle(.white)
+            .foregroundStyle(.primary)
             .photoControlStyle()
             .controlSize(.large)
     }

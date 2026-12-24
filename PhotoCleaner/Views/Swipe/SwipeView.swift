@@ -14,6 +14,9 @@ struct SwipeView: View {
     @AppStorage("swipeReversed") private var isReversed = false
     @AppStorage("swipeHaptic") private var haptic = SwipeHaptic.medium
     @State private var isTimerPaused = false
+    @State private var idCompressible: String?
+    @State private var itemCompression: PhotoItem?
+    @State private var isGoalReached = false
     @State private var photoPreview: PhotoItem?
     @State private var isSummaryVisible = false
     @State private var isChoosingSession = false
@@ -38,6 +41,8 @@ struct SwipeView: View {
             !isChoosingSession,
             !library.isFavoriting,
             photoPreview == nil,
+            itemCompression == nil,
+            !isGoalReached,
             photoDetails == nil,
             let identifier = session.idsVisible.first
         else { return false }
@@ -106,6 +111,10 @@ struct SwipeView: View {
                     }
                     .transition(.asymmetric(insertion: undoTransition, removal: .identity))
                     .task(id: photo.id) { await library.measureIfNeeded(photo) }
+                    .task(id: photo.id) {
+                        let allowed = await CompressionLibrary.canCompress(photo)
+                        if !Task.isCancelled { idCompressible = allowed ? photo.id : nil }
+                    }
                     .padding(.bottom, 12)
 
                 /*
@@ -130,6 +139,32 @@ struct SwipeView: View {
         .onChange(of: session.idsVisible.first) {
             feedback = nil
         }
+        .sheet(item: $itemCompression) { item in
+            NavigationStack {
+                CompressionEditor(item: item) { itemCompression = nil }
+                    .toolbar {
+                        Button("Close", systemImage: "xmark") { itemCompression = nil }
+                    }
+            }
+        }
+        .onChange(of: library.volumeMarked.bytes) { previous, value in
+            let ledger = library.ledger
+            if
+                ledger.hasGoal,
+                ledger.completed + previous < ledger.target,
+                ledger.completed + value >= ledger.target,
+                navigation.sectionSelected == .swipe
+            {
+                isGoalReached = true
+            }
+        }
+        .sensoryFeedback(.success, trigger: isGoalReached) { _, reached in reached && haptic != .off }
+        .alert("Selection target reached", isPresented: $isGoalReached) {
+            Button("Review trash", action: navigation.showReview)
+            Button("Keep swiping", role: .cancel) {}
+        } message: {
+            Text("Check the selected files before deleting. Nothing has been removed yet.")
+        }
         .sheet(isPresented: $isShowingHistory) {
             SwipeHistoryView()
         }
@@ -149,7 +184,7 @@ struct SwipeView: View {
     private var CardStack: some View {
         let photos = library.photosVisible
         ZStack {
-            ForEach(photos) { item in
+            ForEach(Array(photos.enumerated()), id: \.element.id) { index, item in
                 let isCurrent = item.id == photos.first?.id
                 SwipeCard(
                     photo: item,
@@ -159,7 +194,8 @@ struct SwipeView: View {
                     accent: $accents[item.id],
                     updateFeedbackAction: { feedback = $0 },
                     isCurrent: isCurrent,
-                    isRevealed: isCurrent || decision != nil,
+                    isRevealed: isCurrent || (decision != nil && index == 1),
+                    depth: isCurrent ? 0 : max(0, CGFloat(index) - (isMotionReduced ? 0 : CGFloat(decision == nil ? feedback?.strength ?? 0 : 1))),
                     isReady: idsReady.contains(item.id),
                     decision: isCurrent ? decision : nil,
                     setReadyAction: { setReady($0, for: item.id) },
@@ -168,12 +204,11 @@ struct SwipeView: View {
                         isZoomed = zoom
                         photoPreview = item
                     },
-                    detailsAction: { photoDetails = item },
                     favoriteAction: { library.favorite(item) },
                     skipAction: { library.skip(item.id) },
                     swipeAction: { swipe($0, photo: item) }
                 )
-                .zIndex(isCurrent ? 1 : 0)
+                .zIndex(Double(3 - index))
                 .transition(.asymmetric(insertion: undoTransition, removal: .identity))
                 .allowsHitTesting(undoOrigin == nil)
             }
@@ -247,7 +282,11 @@ struct SwipeView: View {
             .padding(.top, isFocused ? 6 : 0)
 
             if !isFocused {
-                DecisionCounts
+                if library.ledger.hasGoal {
+                    GoalMeter(ledger: library.ledger, selected: library.volumeMarked.bytes)
+                } else {
+                    DecisionCounts
+                }
             }
 
             ProgressView(value: Double(session.countReviewed), total: Double(session.ids.count))
@@ -274,6 +313,10 @@ struct SwipeView: View {
                     .disabled(isTimerPaused)
                 Button("Move to end", systemImage: "arrow.down.to.line") { library.skip(item.id) }
                     .disabled(!session.canSkip || isTimerPaused)
+                Button("Compress", systemImage: "arrow.down.right.and.arrow.up.left") {
+                    itemCompression = item
+                }
+                .disabled(idCompressible != item.id)
                 Button("Details", systemImage: "info.circle") { photoDetails = item }
             } label: {
                 Label("Photo actions", systemImage: "ellipsis")
@@ -345,7 +388,7 @@ struct SwipeView: View {
     @ViewBuilder
     private var UndoButton: some View {
         Button("Undo last swipe", systemImage: "arrow.uturn.backward", action: undoSwipe)
-            .foregroundStyle(.white)
+            .foregroundStyle(.primary)
             .labelStyle(.iconOnly)
             .photoControlStyle()
             .buttonBorderShape(.circle)

@@ -47,7 +47,7 @@ struct SessionPicker: View {
                 } footer: {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(isReversed ? "Swipe left to keep and right for trash." : "Swipe left for trash and right to keep.")
-                        Text("Swipe up to favorite and keep. Swipe down to move a photo to the end. Hold for details or double-tap to zoom.")
+                        Text("Swipe up to favorite and keep. Swipe down to move a photo to the end. Hold or double-tap to zoom.")
                     }
                 }
 

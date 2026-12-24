@@ -12,6 +12,7 @@ struct CleanupSummary: View {
     @EnvironmentObject private var library: PhotosLibraryViewModel
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @Environment(\.dynamicTypeSize) private var sizeText
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.cleanerTheme) private var theme
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.requestReview) private var requestReview
@@ -31,6 +32,11 @@ struct CleanupSummary: View {
         ScrollView {
             VStack(spacing: 14) {
                 Header
+                if library.ledger.hasGoal {
+                    GoalMeter(ledger: library.ledger, selected: 0)
+                        .padding(16)
+                        .photoGlass(in: .rect(cornerRadius: 22))
+                }
                 Statistics
 
                 if
@@ -93,7 +99,11 @@ struct CleanupSummary: View {
                 .accessibilityAddTraits(.isHeader)
 
             if result.volume.bytes > 0 {
-                Text("Deleted files · \(result.volume.title)")
+                Text(isMotionReduced || hasAppeared ? result.volume.title : Int64(0).fileSizeTitle)
+                    .font(.system(.largeTitle, design: .rounded, weight: .heavy))
+                    .contentTransition(.numericText())
+                    .animation(isMotionReduced ? nil : .easeOut(duration: 0.8), value: hasAppeared)
+                Text("Deleted files")
                     .font(.headline)
                     .foregroundStyle(theme.light)
             }
@@ -114,7 +124,7 @@ struct CleanupSummary: View {
         VStack(spacing: 14) {
             let layout = sizeText >= .xxLarge ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout())
             layout {
-                statistic(progress.today, title: "Seen today", color: .white)
+                statistic(progress.today, title: "Seen today", color: .primary)
                 statistic(result.kept, title: "Kept in set", color: theme.light)
                 statistic(result.count, title: "Deleted", color: PhotoCleanerStyle.pink)
             }
@@ -123,7 +133,7 @@ struct CleanupSummary: View {
                 Divider()
                 Achievement
                     .font(.subheadline.bold())
-                    .foregroundStyle(.yellow)
+                    .foregroundStyle(scheme == .light ? Color(red: 0.55, green: 0.33, blue: 0.04) : .yellow)
                     .opacity(hasAppeared ? 1 : 0)
                     .animation(isMotionReduced ? nil : .easeOut(duration: 0.4).delay(0.4), value: hasAppeared)
             }
@@ -164,8 +174,18 @@ struct CleanupSummary: View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Free space on this device", systemImage: "internaldrive")
                 .font(.subheadline.bold())
+            if after.free > before.free {
+                let gain = after.free - before.free
+                Text("Free space increased by \(gain.fileSizeTitle)")
+                    .font(.subheadline.bold())
+                if gain >= 6_000_000 {
+                    Text("About \(gain / 3_000_000) photos at 3 MB each")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
             layout {
-                storageBar("Before", snapshot: before, color: .white.opacity(0.65))
+                storageBar("Before", snapshot: before, color: .primary.opacity(0.65))
                 storageBar("Now", snapshot: after, color: theme.light)
             }
         }

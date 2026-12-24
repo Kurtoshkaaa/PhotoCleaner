@@ -14,14 +14,37 @@ nonisolated enum CollectionKind: String, CaseIterable, Identifiable {
     case videos = "All videos"
     case favorites = "Favorites"
     case photos = "All photos"
+    case documents = "Documents"
+    case receipts = "Receipts"
+    case memes = "Memes & captions"
+    case codes = "QR codes"
+    case tickets = "Tickets"
+    case bursts = "Bursts"
+    case dark = "Dark photos"
+    case bright = "Overexposed photos"
+    case oldScreenshots = "Old screenshots"
+    case shortVideos = "Short videos"
+    case largePhotos = "Large photos"
 
     var id: String { rawValue }
     var title: String { String(localized: String.LocalizationValue(rawValue)) }
-    var needsScan: Bool { self == .similar || self == .duplicates || self == .blurry }
+    static let insights: [Self] = [.documents, .receipts, .memes, .codes, .tickets, .dark, .bright]
+    var needsScan: Bool { isGrouped || self == .blurry || Self.insights.contains(self) }
     var isGrouped: Bool { self == .similar || self == .duplicates }
 
     var symbol: String {
         switch self {
+        case .documents: "doc.text.viewfinder"
+        case .receipts: "receipt"
+        case .memes: "text.bubble"
+        case .codes: "qrcode"
+        case .tickets: "ticket"
+        case .bursts: "square.stack.3d.down.right"
+        case .dark: "moon.stars"
+        case .bright: "sun.max"
+        case .oldScreenshots: "clock.arrow.circlepath"
+        case .shortVideos: "film"
+        case .largePhotos: "photo.artframe"
         case .similar: "square.stack.3d.up.fill"
         case .duplicates: "square.on.square"
         case .screenshots: "camera.viewfinder"
@@ -50,6 +73,8 @@ nonisolated struct MediaCatalog {
      MARK: - Properties
      */
 
+    private(set) var idsRecent: [String] = []
+    private(set) var idsImportant = Set<String>()
     private(set) var byID: [String: PhotoItem] = [:]
     private(set) var volumes: [CollectionKind: MediaVolume] = [:]
     private(set) var groups: [CollectionKind: [MediaSection]] = [:]
@@ -69,8 +94,10 @@ nonisolated struct MediaCatalog {
     init(items: [PhotoItem], albums: [MediaSection], scan: ScanResult?, now: Date = .now) {
         let calendar = Calendar.current
         let today = calendar.dateComponents([.year, .month, .day], from: now)
-        let cutoff = calendar.date(byAdding: .year, value: -1, to: now) ?? now
         day = calendar.startOfDay(for: now)
+        let weekStart = calendar.date(byAdding: .day, value: -6, to: day) ?? day
+        let screenshotCutoff = calendar.date(byAdding: .day, value: -90, to: now) ?? now
+        let cutoff = calendar.date(byAdding: .year, value: -1, to: now) ?? now
         self.albums = albums
         byID = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
         var monthsMap: [Date: [PhotoItem]] = [:]
@@ -79,8 +106,15 @@ nonisolated struct MediaCatalog {
 
         for (index, item) in items.enumerated() {
             positions[item.id] = index
+            if
+                let date = item.asset.addedDate ?? item.asset.creationDate,
+                date >= weekStart
+            {
+                idsRecent.append(item.id)
+            }
             if item.isVideo {
                 collections[.videos, default: []].append(item)
+                if item.asset.duration < 10 { collections[.shortVideos, default: []].append(item) }
                 if item.isRecording { collections[.recordings, default: []].append(item) }
                 if
                     let bytes = item.bytes,
@@ -90,7 +124,17 @@ nonisolated struct MediaCatalog {
                 }
             } else {
                 collections[.photos, default: []].append(item)
-                if item.isScreenshot { collections[.screenshots, default: []].append(item) }
+                if item.isScreenshot {
+                    collections[.screenshots, default: []].append(item)
+                    if
+                        let date = item.asset.creationDate,
+                        date < screenshotCutoff
+                    {
+                        collections[.oldScreenshots, default: []].append(item)
+                    }
+                }
+                if item.asset.burstIdentifier != nil { collections[.bursts, default: []].append(item) }
+                if (item.bytes ?? 0) >= 10_000_000 { collections[.largePhotos, default: []].append(item) }
                 if item.isLive { collections[.live, default: []].append(item) }
             }
             if item.isFavorite { collections[.favorites, default: []].append(item) }
@@ -154,13 +198,21 @@ nonisolated struct MediaCatalog {
             .compactMap { result.byID[$0.id] }
             .filter { ($0.bytes ?? 0) >= 50_000_000 }
             .sorted { ($0.bytes ?? 0) > ($1.bytes ?? 0) }
-        for kind in [CollectionKind.similar, .duplicates, .blurry, .large] {
+        result.collections[.largePhotos] = collections[.photos, default: []]
+            .compactMap { result.byID[$0.id] }
+            .filter { ($0.bytes ?? 0) >= 10_000_000 }
+        for kind in [CollectionKind.similar, .duplicates, .blurry, .large, .largePhotos] + CollectionKind.insights {
             result.volumes[kind] = MediaVolume(result.collections[kind, default: []])
         }
         return result
     }
 
     private mutating func applyMatches(_ scan: ScanResult) {
+        idsImportant = scan.idsImportant
+        for kind in CollectionKind.insights {
+            let ids = scan.categories?[kind.rawValue] ?? []
+            collections[kind] = ids.compactMap { byID[$0] }
+        }
         groups[.duplicates] = getGroups(scan.duplicates)
         groups[.similar] = getGroups(scan.similar)
         collections[.duplicates] = groups[.duplicates]?.flatMap(\.items)

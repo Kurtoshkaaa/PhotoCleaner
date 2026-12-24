@@ -76,6 +76,7 @@ struct PhotoPreview: View {
             }
         }
         .background(.black)
+        .environment(\.colorScheme, .dark)
         .task(id: photo.id) { await library.measureIfNeeded(photo) }
         .onAppear { zoom = isZoomed ? 2.5 : 1 }
         .onReceive(library.$photos) { photos in

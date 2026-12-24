@@ -94,7 +94,7 @@ struct SmartCleanReview: View {
         .animation(isMotionReduced ? nil : .snappy(duration: 0.2), value: idsSelected.count)
         .padding(.horizontal, 20)
         .padding(.vertical, 10)
-        .background(PhotoCleanerStyle.background)
+        .background(.regularMaterial)
     }
 
     @ViewBuilder

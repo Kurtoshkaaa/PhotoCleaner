@@ -18,10 +18,19 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
      MARK: - Properties
      */
 
+    @Published private(set) var weekly = WeeklyReview()
+    @Published private(set) var ledger = CleanupLedger.load() {
+        didSet { ledger.save() }
+    }
+    private(set) var idsSessionMarked = Set<String>()
     @Published private(set) var photos: [PhotoItem] = []
     @Published private(set) var session = SwipeSession() {
         didSet {
             if session.idsMarked != oldValue.idsMarked {
+                if hasLoadedSession {
+                    idsSessionMarked.formUnion(session.idsMarked.subtracting(oldValue.idsMarked))
+                    idsSessionMarked.formIntersection(session.idsMarked)
+                }
                 volumeMarked = MediaVolume(session.idsMarked.compactMap(getItem))
             }
             if session.idsMarked != oldValue.idsMarked || session.idsKept != oldValue.idsKept {
@@ -184,6 +193,14 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
         }
     }
 
+    func setGoal(_ bytes: Int64) {
+        ledger.startGoal(bytes)
+    }
+
+    func recordCompression(_ bytes: Int64) {
+        ledger.record(free: StorageSnapshot.read()?.free, removed: max(0, bytes), count: 1)
+    }
+
     func startQuick() {
         let ids = session.nextQuick
         guard
@@ -278,7 +295,7 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
         guard
             item.bytes == nil,
             sizesMeasured[item.id] == nil,
-            !item.isVideo,
+            !item.isVideo || ledger.hasGoal,
             scanProgress == nil,
             let bytes = try? await MediaScan.localSize(of: item),
             !Task.isCancelled,
@@ -488,6 +505,7 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
             }
             let snapshot = await MediaLibrarySnapshot.fetch()
             apply(snapshot)
+            ledger.record(free: storage?.free, removed: volume.bytes, count: assets.count)
             hasAppliedSnapshot = true
             return CleanupResult(count: assets.count, kept: kept, volume: volume, before: before, after: storage)
         } catch let error as PHPhotosError where error.code == .userCancelled {
@@ -529,6 +547,9 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
             return measured.date == item.asset.modificationDate
         }
         storage = snapshot.storage
+        if let storage {
+            ledger.record(free: storage.free)
+        }
         scan = snapshot.scan
         rebuildSession()
         volumeMarked = MediaVolume(session.idsMarked.compactMap(getItem))
@@ -538,6 +559,8 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
     private func resetSmartClean() {
         taskSmartClean?.cancel()
         smartClean = SmartCleanPlan()
+        weekly = WeeklyReview()
+        Task { await WeeklyReview().updateReminder() }
     }
 
     private func updateSmartClean() {
@@ -561,6 +584,15 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
             else { return }
 
             smartClean = plan
+            let report = await WeeklyReview.prepare(catalog: catalog, session: session, shouldProtect: isProtectingFavorites)
+            guard
+                !Task.isCancelled
+            else { return }
+
+            weekly = report
+            if UserDefaults.standard.bool(forKey: WeeklyReview.key) {
+                await report.updateReminder()
+            }
         }
     }
 

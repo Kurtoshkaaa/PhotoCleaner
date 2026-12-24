@@ -21,12 +21,12 @@ struct SwipeCard: View {
     let updateFeedbackAction: (Feedback?) -> Void
     let isCurrent: Bool
     let isRevealed: Bool
+    let depth: CGFloat
     let isReady: Bool
     let decision: SwipeSession.Decision?
     let setReadyAction: (Bool) -> Void
     let canSkip: Bool
     let previewAction: (Bool) -> Void
-    let detailsAction: () -> Void
     let favoriteAction: () -> Void
     let skipAction: () -> Void
     let swipeAction: (SwipeSession.Decision) -> Void
@@ -114,9 +114,10 @@ struct SwipeCard: View {
                 }
                 .contentShape(.rect(cornerRadius: 30))
                 .shadow(color: .black.opacity(0.26), radius: 12, y: 5)
-                .brightness(isRevealed ? 0 : -0.18)
-                .scaleEffect(isRevealed ? 1 : 0.92, anchor: .bottom)
-                .offset(y: isRevealed ? 0 : 11)
+                .brightness(-0.12 * depth)
+                .scaleEffect(1 - 0.052 * depth, anchor: .bottom)
+                .offset(y: 9 * depth)
+                .rotation3DEffect(.degrees(isMotionReduced ? 0 : -2 * depth), axis: (x: 1, y: 0, z: 0))
                 .animation(isMotionReduced ? nil : .easeOut(duration: 0.22), value: isRevealed)
                 .rotationEffect(.degrees(isMotionReduced ? 0 : offset / max(width, 1) * 12))
                 .offset(x: isMotionReduced ? 0 : offset, y: isVertical && !isMotionReduced ? translation.height * 0.44 : 0)
@@ -142,7 +143,7 @@ struct SwipeCard: View {
                     TapGesture(count: 2).onEnded { previewAction(true) }
                         .exclusively(before: TapGesture().onEnded { previewAction(false) })
                 )
-                .onLongPressGesture(perform: detailsAction)
+                .onLongPressGesture { previewAction(true) }
                 .allowsHitTesting(isReady)
                 .accessibilityHidden(true)
 
@@ -198,6 +199,9 @@ struct SwipeCard: View {
                 .padding(.horizontal, 18)
                 .padding(.vertical, 11)
                 .photoGlass(in: .capsule, tint: tint)
+                .overlay { Capsule().strokeBorder(.white.opacity(0.85), lineWidth: 2) }
+                .scaleEffect(isMotionReduced ? 1 : 0.78 + 0.22 * strength)
+                .rotationEffect(.degrees(isMotionReduced ? 0 : (movesRight ? -9 : 9) * strength))
                 .padding(20)
                 .opacity(strength)
                 .accessibilityHidden(true)

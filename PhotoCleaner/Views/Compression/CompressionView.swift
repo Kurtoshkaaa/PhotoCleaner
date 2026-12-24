@@ -15,6 +15,9 @@ struct CompressionView: View {
     @State private var kind = CollectionKind.photos
     @State private var itemSelected: PhotoItem?
     @State private var isEditing = false
+    @State private var isSelectingBatch = false
+    @State private var idsBatch = Set<String>()
+    @State private var isBatchPresented = false
 
     private var items: [PhotoItem] {
         let collection = library.catalog.collections[kind, default: []]
@@ -59,9 +62,23 @@ struct CompressionView: View {
                                         !library.session.idsMarked.contains(item.id)
                                     else { return }
 
-                                    itemSelected = item
-                                    isEditing = true
+                                    if isSelectingBatch {
+                                        if !idsBatch.insert(item.id).inserted { idsBatch.remove(item.id) }
+                                    } else {
+                                        itemSelected = item
+                                        isEditing = true
+                                    }
                                 }
+                                .overlay(alignment: .topTrailing) {
+                                    if idsBatch.contains(item.id) {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .font(.title2)
+                                            .foregroundStyle(.white, Color.indigo)
+                                            .padding(6)
+                                            .allowsHitTesting(false)
+                                    }
+                                }
+                                .accessibilityAddTraits(idsBatch.contains(item.id) ? .isSelected : [])
                             }
                         }
                     }
@@ -77,6 +94,31 @@ struct CompressionView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close", systemImage: "xmark") { dismiss() }
                 }
+            }
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button(isSelectingBatch ? "Cancel" : "Batch") {
+                        idsBatch.removeAll()
+                        isSelectingBatch.toggle()
+                    }
+                    .accessibilityIdentifier("compression-batch")
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                if isSelectingBatch {
+                    Button("Review batch · \(idsBatch.count)", systemImage: "arrow.right") {
+                        isBatchPresented = true
+                    }
+                    .buttonStyle(PhotoActionStyle())
+                    .disabled(idsBatch.isEmpty)
+                    .padding()
+                }
+            }
+            .sheet(isPresented: $isBatchPresented, onDismiss: {
+                idsBatch.removeAll()
+                isSelectingBatch = false
+            }) {
+                BatchCompressionView(items: library.photos.filter { idsBatch.contains($0.id) })
             }
             .navigationDestination(isPresented: $isEditing) {
                 if let itemSelected {
@@ -96,9 +138,10 @@ struct CompressionView: View {
                 .foregroundStyle(.white.opacity(0.82))
         }
         .padding(18)
+        .foregroundStyle(.white)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            .linearGradient(colors: [theme.color, theme.color.opacity(0.25)], startPoint: .topLeading, endPoint: .bottomTrailing),
+            .linearGradient(colors: [theme.color, PhotoCleanerStyle.surface], startPoint: .topLeading, endPoint: .bottomTrailing),
             in: .rect(cornerRadius: 24)
         )
     }

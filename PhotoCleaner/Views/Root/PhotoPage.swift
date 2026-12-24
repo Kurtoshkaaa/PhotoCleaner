@@ -82,7 +82,7 @@ struct PhotoPage<Content: View>: View {
                 navigation.isSettingsPresented = true
             }
             .labelStyle(.iconOnly)
-            .foregroundStyle(.white)
+            .foregroundStyle(.primary)
             .photoControlStyle()
             .buttonBorderShape(.circle)
             .controlSize(.large)

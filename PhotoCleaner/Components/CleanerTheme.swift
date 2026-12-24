@@ -28,16 +28,7 @@ enum CleanerTheme: String, CaseIterable, Identifiable {
     }
 
     var light: Color {
-        switch self {
-        case .purple: PhotoCleanerStyle.lavender
-        case .midnight: .cyan
-        case .pink: Color(red: 1, green: 0.67, blue: 0.82)
-        case .ocean: .mint
-        case .sunset: Color(red: 1, green: 0.79, blue: 0.49)
-        case .emerald: Color(red: 0.55, green: 0.99, blue: 0.71)
-        case .graphite: Color(red: 0.84, green: 0.87, blue: 0.94)
-        case .aurora: Color(red: 0.35, green: 1, blue: 0.89)
-        }
+        Color("Ink\(rawValue)")
     }
 }
 

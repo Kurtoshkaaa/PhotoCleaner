@@ -1,3 +1,4 @@
+import Photos
 import StoreKit
 import SwiftUI
 
@@ -12,6 +13,8 @@ struct SubscriptionView: View {
     @Environment(\.cleanerTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @Environment(\.dynamicTypeSize) private var sizeText
+    @State private var suggestions: SmartCleanPlan?
+    @Environment(\.scenePhase) private var scenePhase
     @State private var message: String?
     @State private var planSelected = SubscriptionPlan.weekly
     @State private var hasAppeared = false
@@ -50,6 +53,28 @@ struct SubscriptionView: View {
         .onAppear {
             if !hasAppeared { ProductMetrics.record(.paywallShown) }
             hasAppeared = true
+        }
+        .task(id: scenePhase) {
+            suggestions = nil
+            let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+            guard
+                scenePhase == .active,
+                status == .authorized || status == .limited
+            else { return }
+
+            let snapshot = await MediaLibrarySnapshot.fetch(includeAlbums: false)
+            let session = await SwipeSessionStore().load()
+            let plan = await SmartCleanPlan.prepare(
+                catalog: snapshot.catalog, keeping: session?.idsKept ?? [], marked: session?.idsMarked ?? [],
+                protectFavorites: UserDefaults.standard.object(forKey: "protectFavorites") as? Bool ?? true
+            )
+            guard
+                !Task.isCancelled,
+                plan.count > 0,
+                PHPhotoLibrary.authorizationStatus(for: .readWrite) == status
+            else { return }
+
+            withAnimation(isMotionReduced ? nil : .easeOut(duration: 0.3)) { suggestions = plan }
         }
         .onReceive(store.messages) { message = $0 }
         .alert("PhotoCleaner Pro", isPresented: Binding(
@@ -113,6 +138,7 @@ struct SubscriptionView: View {
                 Text("PhotoCleaner")
                     .font(.system(.largeTitle, design: .rounded, weight: .heavy))
                 Text("PRO")
+                    .foregroundStyle(.white)
                     .font(.system(.headline, design: .rounded, weight: .heavy))
                     .padding(.horizontal, 11)
                     .padding(.vertical, 5)
@@ -124,9 +150,18 @@ struct SubscriptionView: View {
             .accessibilityAddTraits(.isHeader)
 
             VStack(alignment: .leading, spacing: 8) {
-                Label("Find duplicates and similar shots", systemImage: "square.on.square")
-                Label("Sort photos with unlimited swipes", systemImage: "rectangle.stack.fill")
-                Label("Compress photos and videos", systemImage: "arrow.down.right.and.arrow.up.left")
+                if let suggestions {
+                    Label(suggestions.volume.bytes > 0 ? "\(suggestions.volume.title) to review" : "^[\(suggestions.count) item](inflect: true) to review",
+                          systemImage: "sparkles")
+                        .font(.headline.bold())
+                    ForEach(suggestions.suggestions.prefix(2)) { suggestion in
+                        Label("\(suggestion.kind.title) · \(suggestion.items.count)", systemImage: suggestion.kind.symbol)
+                    }
+                } else {
+                    Label("Find duplicates and similar shots", systemImage: "square.on.square")
+                    Label("Sort photos with unlimited swipes", systemImage: "rectangle.stack.fill")
+                    Label("Compress photos and videos", systemImage: "arrow.down.right.and.arrow.up.left")
+                }
             }
             .labelStyle(SubscriptionBenefitStyle())
             .font(.subheadline.weight(.medium))
@@ -207,7 +242,7 @@ struct SubscriptionView: View {
                     Text(getBillingText(selected))
                         .font(.footnote)
                         .multilineTextAlignment(.center)
-                        .foregroundStyle(.white.opacity(0.8))
+                        .foregroundStyle(PhotoCleanerStyle.secondaryText)
                 }
             }
 

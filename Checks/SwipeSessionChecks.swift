@@ -18,6 +18,7 @@ struct SwipeSessionChecks {
         session.updatePhotos(photos, all: all, protected: [first])
         precondition(session.nextQuick == Array(photos[1...20]))
         session.start(.init(title: "Quick Clean", ids: session.nextQuick, isQuick: true))
+        precondition(session.idsVisible == Array(photos[1...3]))
         session.skip(second)
         precondition(session.idsVisible.first == third && session.countReviewed == 0)
         session.swipe(third, decision: .trash)

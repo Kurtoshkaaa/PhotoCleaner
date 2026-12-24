@@ -16,6 +16,7 @@ struct PhotoGrid: View {
     @Environment(\.cleanerTheme) private var theme
     @Namespace private var namespace
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
+    @State private var survivor: PhotoItem?
     @State private var photoPreview: PhotoItem?
     @State private var isDraggingSelection: Bool?
 
@@ -49,12 +50,22 @@ struct PhotoGrid: View {
                                 .font(.headline)
                                 .accessibilityAddTraits(.isHeader)
                         }
+                        if isReview {
+                            Button("Keep group") {
+                                library.review(Set(section.items.map(\.id)), decision: .keep)
+                            }
+                            .font(.subheadline.bold())
+                            .photoControlStyle()
+                        }
                         grid(section.items, columns: columns, cell: cell)
                     }
                 }
                 .padding(.bottom, 12)
             }
             .scrollIndicators(.hidden)
+        }
+        .fullScreenCover(item: $survivor) { item in
+            PhotoPreview(photo: item, isInspecting: true)
         }
         .fullScreenCover(item: $photoPreview) { photo in
             if isMotionReduced {
@@ -86,6 +97,18 @@ struct PhotoGrid: View {
                 .buttonStyle(.plain)
                 .matchedTransitionSource(id: photo.id, in: namespace)
                 .accessibilityLabel(photo.isVideo ? "Video from \(photo.dateTitle)" : "Photo from \(photo.dateTitle)")
+                .overlay(alignment: .topLeading) {
+                    if isReview && library.catalog.idsImportant.contains(photo.id) {
+                        Image(systemName: "exclamationmark.shield.fill")
+                            .font(.caption.bold())
+                            .foregroundStyle(.white)
+                            .padding(6)
+                            .background(.black.opacity(0.7), in: .circle)
+                            .padding(6)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
                 .overlay(alignment: .bottomLeading) {
                     HStack(spacing: 4) {
                         if photo.isFavorite { Image(systemName: "heart.fill") }
@@ -97,6 +120,20 @@ struct PhotoGrid: View {
                     .shadow(radius: 2)
                     .padding(8)
                     .allowsHitTesting(false)
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if
+                        isReview,
+                        let match = library.session.duplicateMatches?[photo.id],
+                        !library.session.idsMarked.contains(match.survivorID),
+                        let item = library.getItem(match.survivorID)
+                    {
+                        Button("Preview retained copy", systemImage: "square.on.square") { survivor = item }
+                            .labelStyle(.iconOnly)
+                            .photoControlStyle()
+                            .buttonBorderShape(.circle)
+                            .padding(5)
+                    }
                 }
                 .accessibilityValue(getStatus(for: photo))
                 .accessibilityAddTraits(idsSelected.contains(photo.id) ? .isSelected : [])
@@ -117,8 +154,9 @@ struct PhotoGrid: View {
             .labelStyle(.iconOnly)
             .font(.body.bold())
             .foregroundStyle(.white)
-            .photoControlStyle()
+            .buttonStyle(.borderedProminent)
             .buttonBorderShape(.circle)
+            .tint(.black.opacity(0.68))
             .controlSize(.regular)
             .padding(6)
         } else {
@@ -202,6 +240,9 @@ struct PhotoGrid: View {
     }
 
     private func getStatus(for photo: PhotoItem) -> LocalizedStringKey {
+        if isReview && library.catalog.idsImportant.contains(photo.id) {
+            return "In trash · Check before deleting"
+        }
         if library.session.idsMarked.contains(photo.id) {
             return "In trash"
         }

@@ -73,9 +73,10 @@ struct SettingsProCard: View {
                     .accessibilityHidden(true)
             }
             .foregroundStyle(.white)
+            .environment(\.colorScheme, .dark)
             .padding(16)
             .background(
-                .linearGradient(colors: [theme.color, theme.color.opacity(0.5), PhotoCleanerStyle.pink.opacity(0.2)],
+                .linearGradient(colors: [theme.color, PhotoCleanerStyle.surface, theme.color.mix(with: .black, by: 0.24)],
                                 startPoint: .topLeading, endPoint: .bottomTrailing),
                 in: .rect(cornerRadius: 26)
             )

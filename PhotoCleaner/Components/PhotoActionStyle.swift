@@ -26,6 +26,7 @@ struct PhotoActionStyle: ButtonStyle {
             .padding(.horizontal, 12)
             .padding(.vertical, 17)
             .frame(maxWidth: .infinity)
+            .environment(\.colorScheme, .dark)
             .photoGlass(in: .capsule, tint: tint, isInteractive: true)
             .shadow(color: tint.opacity(0.25), radius: 12, y: 5)
             .contentShape(.capsule)

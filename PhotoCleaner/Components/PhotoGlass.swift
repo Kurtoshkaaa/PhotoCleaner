@@ -16,6 +16,7 @@ struct PhotoGlassPreferences: ViewModifier {
      */
 
     static let key = "photoCleanerGlassEnabled"
+    @AppStorage(CleanerAppearance.key) private var appearance = CleanerAppearance.dark
     @AppStorage("cleanerTheme") private var theme = CleanerTheme.purple
     @AppStorage(Self.key) private var isEnabled = true
     @Environment(\.accessibilityReduceTransparency) private var isTransparencyReduced
@@ -28,6 +29,7 @@ struct PhotoGlassPreferences: ViewModifier {
         content
             .environment(\.isPhotoGlassEnabled, isEnabled && !isTransparencyReduced)
             .environment(\.cleanerTheme, theme)
+            .preferredColorScheme(appearance.scheme)
     }
 }
 
@@ -37,6 +39,7 @@ private struct PhotoGlassSurface<Surface: Shape>: ViewModifier {
      MARK: - Properties
      */
 
+    @Environment(\.colorScheme) private var scheme
     let shape: Surface
     let tint: Color?
     let isInteractive: Bool
@@ -50,11 +53,11 @@ private struct PhotoGlassSurface<Surface: Shape>: ViewModifier {
 
     func body(content: Content) -> some View {
         let glass = Glass.regular
-            .tint(tint?.opacity(0.6))
+            .tint(tint?.opacity(scheme == .light ? 0.9 : 0.6))
             .interactive(isInteractive && !isMotionReduced)
 
         content
-            .background(isGlassEnabled ? .clear : tint ?? PhotoCleanerStyle.surface, in: shape)
+            .background(isGlassEnabled ? .clear : tint ?? (scheme == .light ? .white : PhotoCleanerStyle.surface), in: shape)
             .glassEffect(isGlassEnabled ? glass : .identity, in: shape)
     }
 }

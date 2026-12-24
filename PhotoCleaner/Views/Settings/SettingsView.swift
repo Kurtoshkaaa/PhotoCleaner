@@ -103,6 +103,8 @@ struct SettingsView: View {
     @ViewBuilder
     private var Appearance: some View {
         SettingsGlassGroup(title: "Appearance") {
+            SettingsAppearancePicker()
+            SettingsDivider()
             SettingsThemePicker(theme: $theme)
 
             if UIApplication.shared.supportsAlternateIcons {
@@ -172,7 +174,7 @@ struct SettingsView: View {
 
             Text("PhotoCleaner · Version \(viewModel.applicationVersionTitle)")
                 .font(.footnote)
-                .foregroundStyle(.white.opacity(0.7))
+                .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
         }
     }

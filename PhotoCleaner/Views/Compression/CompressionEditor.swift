@@ -232,7 +232,10 @@ struct CompressionEditor: View {
                                 !library.isDeleting
                             else { return }
 
-                            if await job.removeOriginal(item) { finishAction() }
+                            if await job.removeOriginal(item) {
+                                library.recordCompression(job.output?.savings ?? 0)
+                                finishAction()
+                            }
                         }
                     }
                     Button("Cancel", role: .cancel) {}

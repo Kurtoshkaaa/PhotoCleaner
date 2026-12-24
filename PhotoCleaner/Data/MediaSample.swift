@@ -19,8 +19,11 @@ nonisolated struct MediaSample: Codable {
     let exposure: Double
     let pixels: Int
     var eyes: Eyes?
+    var luminance: Double?
+    var clipping: Double?
+    var burstID: String?
 
-    var scoreAdjusted: Double { score - (eyes == .closed ? 0.55 : 0) }
+    var scoreAdjusted: Double { score - (eyes == .closed ? 0.55 : 0) - (clipping ?? 0) * 0.4 }
     let isBlurry: Bool
     let signature: UInt64
     let tones: [UInt8]
@@ -61,6 +64,9 @@ nonisolated struct MediaSample: Codable {
         let sharpness = energy / (126 * 126)
         let exposure = 1 - abs(sum / (126 * 126) - 128) / 128
         let megapixels = Double(item.asset.pixelWidth * item.asset.pixelHeight) / 1_000_000
+        self.burstID = item.asset.burstIdentifier
+        self.luminance = sum / (126 * 126)
+        self.clipping = Double(pixels.filter { $0 < 6 || $0 > 249 }.count) / Double(pixels.count)
         self.sharpness = sharpness
         self.exposure = exposure
         self.pixels = item.asset.pixelWidth * item.asset.pixelHeight
@@ -88,6 +94,12 @@ nonisolated struct MediaSample: Codable {
             others.contains(where: { $0.eyes == .closed })
         {
             return "Eyes appear open"
+        }
+        if
+            let clipping,
+            others.allSatisfy({ ($0.clipping ?? 0) > clipping + 0.15 })
+        {
+            return "More detail in shadows and highlights"
         }
         if others.allSatisfy({ sharpness > $0.sharpness * 1.1 }) {
             return "Sharper"
@@ -117,8 +129,12 @@ nonisolated struct MediaSample: Codable {
 
     // Input is newest first. Compare a bounded window of nearby shots to each group's anchor.
     static func group(_ samples: [Self]) -> [[Self]] {
-        var groups: [[Self]] = []
-        var assigned = Set<String>()
+        let bursts = Dictionary(grouping: samples.compactMap { sample in
+            sample.burstID.map { ($0, sample) }
+        }, by: { $0.0 })
+        var groups = bursts.values.filter { $0.count > 1 }.map { $0.map { $0.1 } }
+        groups.sort { ($0.first?.date ?? .distantPast) > ($1.first?.date ?? .distantPast) }
+        var assigned = Set(groups.flatMap { $0.map(\.id) })
         for (index, anchor) in samples.enumerated() {
             guard
                 !assigned.contains(anchor.id),

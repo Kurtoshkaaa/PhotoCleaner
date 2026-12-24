@@ -18,6 +18,7 @@ struct ComparisonView: View {
     @State private var selections: [String: Set<String>] = [:]
     @State private var copies: [PhotoItem] = []
     @State private var isPreviewPresented = false
+    @State private var isReasonPresented = false
     @State private var hasChanged = false
 
     private var index: Int { groups.firstIndex { $0.id == groupID } ?? 0 }
@@ -105,7 +106,24 @@ struct ComparisonView: View {
                 Label("Identical file contents", systemImage: "square.on.square")
             } else if let reason = library.scan?.recommendations[photo.id] {
                 let reasonLocalized = String(localized: String.LocalizationValue(reason))
-                Label("Photo 1 · \(reasonLocalized)", systemImage: "sparkles")
+                Button {
+                    isReasonPresented = true
+                } label: {
+                    HStack {
+                        Label("Best shot · Photo 1 · \(reasonLocalized)", systemImage: "sparkles")
+                        Image(systemName: "info.circle")
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .photoGlass(in: .rect(cornerRadius: 16), isInteractive: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Why this shot?")
+                .alert("Why this shot?", isPresented: $isReasonPresented) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text("We compare sharpness, lighting and detail on your device. When faces are visible, open eyes can also help a shot stand out. You choose what to keep.")
+                }
             } else {
                 Label("Similar shots", systemImage: "photo.stack")
             }
@@ -269,7 +287,7 @@ struct ComparisonView: View {
     private func getCopies(in source: [MediaSection]) -> [PhotoItem] {
         DuplicateSelection.extraCopies(
             in: source, keeping: library.session.idsKept.union(selections.values.joined()),
-            marked: library.session.idsMarked, protectFavorites: library.isProtectingFavorites
+            marked: library.session.idsMarked.union(library.catalog.idsImportant), protectFavorites: library.isProtectingFavorites
         )
     }
 
@@ -285,12 +303,18 @@ struct ComparisonView: View {
         return [first] + group.items.filter { $0.id != first.id }
     }
 
+    private func getImportantSelection(_ group: MediaSection, recommended: String) -> Set<String>? {
+        let important = Set(group.items.map(\.id)).intersection(library.catalog.idsImportant)
+        return important.isEmpty ? nil : important.union([recommended])
+    }
+
     private func getPlan(in group: MediaSection, recommended: String) -> ComparisonPlan {
         ComparisonPlan(
             members: Set(group.items.map(\.id)),
             protected: Set(group.items.filter(library.isProtected).map(\.id)),
             saved: library.session.idsKept, marked: library.session.idsMarked,
-            recommended: recommended, selection: selections[group.id]
+            recommended: recommended,
+            selection: selections[group.id] ?? getImportantSelection(group, recommended: recommended)
         )
     }
 }

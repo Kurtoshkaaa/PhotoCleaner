@@ -22,6 +22,7 @@ nonisolated struct ScanResult: Codable {
     var duplicates: [[String]] = []
     var similar: [[String]] = []
     var blurry: [String] = []
+    var categories: [String: [String]]?
     var sizes: [String: Int64] = [:]
     var versions: [String: Date] = [:]
     var unavailable = 0
@@ -32,6 +33,10 @@ nonisolated struct ScanResult: Codable {
     private var unavailableIDs: Set<String>?
     var recommendations: [String: String] { reasons ?? [:] }
 
+    var idsImportant: Set<String> {
+        Set(["Documents", "Receipts", "QR codes", "Tickets"].flatMap { categories?[$0] ?? [] })
+    }
+
     /*
      MARK: - Init
      */
@@ -41,6 +46,7 @@ nonisolated struct ScanResult: Codable {
     init(items: [PhotoItem], records: [String: MediaScanRecord], isPartial: Bool) {
         self.isPartial = isPartial
         unavailableIDs = []
+        categories = [:]
         var copies: [String: [String]] = [:]
         var samples: [MediaSample] = []
         for item in items {
@@ -54,7 +60,16 @@ nonisolated struct ScanResult: Codable {
             if let digest = record.digest {
                 copies[digest, default: []].append(item.id)
             }
+            for category in record.categories ?? [] {
+                categories?[category, default: []].append(item.id)
+            }
             if let sample = record.sample {
+                if
+                    let light = sample.luminance,
+                    light < 45 || light > 220
+                {
+                    categories?[light < 45 ? "Dark photos" : "Overexposed photos", default: []].append(item.id)
+                }
                 if sample.isBlurry { blurry.append(item.id) }
                 samples.append(sample)
             }
@@ -63,7 +78,9 @@ nonisolated struct ScanResult: Codable {
         unavailable = unavailableIDs?.count ?? 0
         duplicates = copies.values.filter { $0.count > 1 }.sorted { $0[0] < $1[0] }
         let extraCopies = Set(duplicates.flatMap { $0.dropFirst() })
-        let candidates = samples.filter { !extraCopies.contains($0.id) }
+        // Two tickets can share the same design and still refer to different trips.
+        let excluded = extraCopies.union(idsImportant)
+        let candidates = samples.filter { !excluded.contains($0.id) }
         for group in MediaSample.group(candidates) {
             rank(group)
         }
@@ -114,6 +131,7 @@ nonisolated struct ScanResult: Codable {
         result.unavailableIDs = unavailableIDs?.intersection(unchanged)
         result.unavailable = result.unavailableIDs?.count ?? min(unavailable, unchanged.count)
         result.blurry = blurry.filter(unchanged.contains)
+        result.categories = categories?.mapValues { $0.filter(unchanged.contains) }
         result.sizes = sizes.filter { unchanged.contains($0.key) }
         result.versions = versions.filter { unchanged.contains($0.key) }
         return result

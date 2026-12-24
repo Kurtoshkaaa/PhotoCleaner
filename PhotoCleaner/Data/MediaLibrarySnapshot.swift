@@ -19,8 +19,9 @@ nonisolated struct MediaLibrarySnapshot {
      */
 
     @concurrent
-    static func fetch(restoreInterruptedScan: Bool = false) async -> Self {
+    static func fetch(restoreInterruptedScan: Bool = false, includeAlbums: Bool = true) async -> Self {
         let options = PHFetchOptions()
+        options.includeAllBurstAssets = true
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         let assets = PHAsset.fetchAssets(with: options)
         var items: [PhotoItem] = []
@@ -43,7 +44,7 @@ nonisolated struct MediaLibrarySnapshot {
             }
         }
         let saved = try? JSONDecoder().decode(ScanResult.self, from: Data(contentsOf: file))
-        return make(items: items, scan: saved?.refreshed(for: items))
+        return make(items: items, scan: saved?.refreshed(for: items), includeAlbums: includeAlbums)
     }
 
     @concurrent
@@ -60,11 +61,11 @@ nonisolated struct MediaLibrarySnapshot {
         return snapshot
     }
 
-    private static func make(items: [PhotoItem], scan: ScanResult?) -> Self {
+    private static func make(items: [PhotoItem], scan: ScanResult?, includeAlbums: Bool = true) -> Self {
         let sized = items.map { item in
             PhotoItem(asset: item.asset, bytes: item.bytes ?? scan?.sizes[item.id])
         }
-        let albums = Task.isCancelled ? [] : MediaCatalog.fetchAlbums(sized)
+        let albums = Task.isCancelled || !includeAlbums ? [] : MediaCatalog.fetchAlbums(sized)
         return Self(
             items: sized,
             catalog: MediaCatalog(items: sized, albums: albums, scan: scan),

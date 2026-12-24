@@ -11,6 +11,7 @@ nonisolated struct MediaScanRecord: Codable {
     var bytes: Int64?
     var digest: String?
     var sample: MediaSample?
+    var categories: [String]?
     var isUnavailable = false
 }
 
