@@ -13,8 +13,12 @@ struct OnboardingView: View {
     @Environment(\.dynamicTypeSize) private var sizeText
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @AppStorage("swipeReversed") private var isReversed = false
-    @State private var stepReady: OnboardingState = .smartClean
+    @State private var stepReady: OnboardingState = .goal
     @State private var scrollPosition = ScrollPosition(edge: .top)
+
+    private var isDemo: Bool {
+        viewModel.state != .goal && viewModel.state != .permissions && viewModel.state != .screenshots
+    }
 
     private var canAdvance: Bool { stepReady == viewModel.state && !viewModel.isRequestingAccess }
 
@@ -30,14 +34,27 @@ struct OnboardingView: View {
                 let isCompact = geometry.size.height < 520
                 let shouldLeadWithText = sizeText.isAccessibilitySize || (isCompact && sizeText >= .xxLarge)
                 ScrollView {
-                    VStack(spacing: isCompact ? 16 : 26) {
-                        if shouldLeadWithText { Introduction }
+                    ZStack {
+                        VStack(spacing: isCompact ? 16 : 26) {
+                            if shouldLeadWithText { Introduction }
 
-                        Artwork
-                            .frame(maxWidth: min(360, geometry.size.height * (isCompact ? 0.54 : 0.6)))
+                            Artwork
+                                .frame(maxWidth: min(360, geometry.size.height * (isCompact ? 0.54 : 0.6)))
 
-                        if !shouldLeadWithText { Introduction }
+                            if !shouldLeadWithText { Introduction }
+                        }
+                        .opacity(isDemo ? 1 : 0)
+                        .frame(height: isDemo ? nil : 0)
+                        .allowsHitTesting(isDemo)
+                        .accessibilityHidden(!isDemo)
+
+                        if !isDemo {
+                            PersonalizedPage
+                                .id(viewModel.state)
+                                .transition(.opacity)
+                        }
                     }
+                    .animation(isMotionReduced ? nil : .easeOut(duration: 0.28), value: viewModel.state)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
                 }
@@ -78,7 +95,7 @@ struct OnboardingView: View {
             .padding(.horizontal, 50)
 
             HStack {
-                if viewModel.state != .smartClean {
+                if viewModel.state != .goal {
                     headerButton("Back", symbol: "chevron.left", tapAction: viewModel.goBack)
                         .accessibilityIdentifier("onboarding-back")
                         .allowsHitTesting(canAdvance)
@@ -108,22 +125,37 @@ struct OnboardingView: View {
     }
 
     @ViewBuilder
+    private var PersonalizedPage: some View {
+        VStack(spacing: 22) {
+            introduction(viewModel.state)
+            if viewModel.state == .goal {
+                GoalPicker(selection: $viewModel.focus)
+            } else {
+                PlanExample(focus: viewModel.focus, isScreenshots: viewModel.state == .screenshots)
+            }
+        }
+        .frame(maxWidth: 470)
+    }
+
+    @ViewBuilder
     private var Introduction: some View {
         layers(alignment: .top) { step in
-            introduction(step)
+            if step != .goal && step != .permissions && step != .screenshots {
+                introduction(step)
+            }
         }
     }
 
     @ViewBuilder
     private func introduction(_ step: OnboardingState) -> some View {
         VStack(spacing: 14) {
-            Text(step.title)
+            Text(step.title(for: viewModel.focus))
                 .font(.system(.largeTitle, design: .rounded, weight: .heavy))
                 .lineLimit(nil)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
 
-            Text(step.getDescription(isReversed: isReversed, isReplay: isReplay))
+            Text(step.getDescription(focus: viewModel.focus, isReversed: isReversed, isReplay: isReplay))
                 .font(.body)
                 .foregroundStyle(PhotoCleanerStyle.secondaryText)
                 .lineSpacing(3)
@@ -139,14 +171,14 @@ struct OnboardingView: View {
         Button(action: continueOnboarding) {
             layers { step in
                 HStack {
-                    Text(step.getButtonTitle(isReplay: isReplay))
+                    Text(buttonTitle(step))
                     Image(systemName: isReplay && step == .permissions ? "checkmark" : "arrow.right")
                         .accessibilityHidden(true)
                 }
             }
         }
-        .accessibilityLabel(viewModel.state.getButtonTitle(isReplay: isReplay))
-        .accessibilityIdentifier("onboarding-next-\(viewModel.state.rawValue)")
+        .accessibilityLabel(buttonTitle(viewModel.state))
+        .accessibilityIdentifier("onboarding-next-\(viewModel.index + 1)")
         .buttonStyle(PhotoActionStyle())
         .allowsHitTesting(canAdvance)
         .frame(maxWidth: 470)
@@ -156,7 +188,7 @@ struct OnboardingView: View {
     @ViewBuilder
     private var ProgressIndicator: some View {
         HStack(spacing: 7) {
-            ForEach(OnboardingState.allCases, id: \.self) { step in
+            ForEach(viewModel.steps, id: \.self) { step in
                 Capsule()
                     .fill(step == viewModel.state ? theme.light : .primary.opacity(0.22))
                     .frame(width: step == viewModel.state ? 26 : 8, height: 8)
@@ -164,7 +196,7 @@ struct OnboardingView: View {
         }
         .animation(isMotionReduced ? nil : OnboardingMotion.progress, value: viewModel.state)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Step \(viewModel.state.rawValue) of \(OnboardingState.allCases.count)")
+        .accessibilityLabel("Step \(viewModel.index + 1) of \(viewModel.steps.count)")
     }
 
     @ViewBuilder
@@ -180,8 +212,12 @@ struct OnboardingView: View {
                     let isActive = step == viewModel.state
                     Group {
                         switch step {
-                        case .smartClean, .permissions:
-                            Image(step == .smartClean ? .onboardingImageStep3 : .onboardingImageStep2)
+                        case .goal, .permissions, .screenshots:
+                            EmptyView()
+                        case .battle:
+                            BattleExample()
+                        case .smartClean:
+                            Image(.onboardingImageStep3)
                                 .resizable()
                                 .scaledToFit()
                                 .accessibilityHidden(true)
@@ -208,7 +244,7 @@ struct OnboardingView: View {
         @ViewBuilder content: @escaping (OnboardingState) -> Content
     ) -> some View {
         ZStack(alignment: alignment) {
-            ForEach(OnboardingState.allCases, id: \.self) { step in
+            ForEach(viewModel.steps, id: \.self) { step in
                 let isActive = step == viewModel.state
                 let animation = isActive ? OnboardingMotion.fadeIn : OnboardingMotion.fadeOut
                 content(step)
@@ -223,6 +259,21 @@ struct OnboardingView: View {
     /*
      MARK: - Actions
      */
+
+    private func buttonTitle(_ step: OnboardingState) -> LocalizedStringKey {
+        guard
+            step != .permissions
+        else { return isReplay ? "Done" : "Choose access" }
+
+        if
+            let index = viewModel.steps.firstIndex(of: step),
+            viewModel.steps.indices.contains(index + 1),
+            viewModel.steps[index + 1] == .swiping
+        {
+            return "Try swiping"
+        }
+        return "Continue"
+    }
 
     private func continueOnboarding() {
         guard

@@ -60,7 +60,7 @@ nonisolated struct SmartCleanPlan: Identifiable {
         catalog: MediaCatalog, keeping: Set<String>, marked: Set<String>, protectFavorites: Bool
     ) async -> Self {
         var selection = SmartCleanSelection(
-            keeping: keeping.union(catalog.idsImportant), marked: marked,
+            keeping: keeping.union(catalog.idsImportant).union(catalog.idsProtected), marked: marked,
             favorites: Set(catalog.collections[.favorites, default: []].map(\.id)),
             protectFavorites: protectFavorites
         )

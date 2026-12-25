@@ -10,6 +10,11 @@ struct PhotoGrid: View {
     var sections: [MediaSection] = []
     var isSelecting = false
     var isReview = false
+    var isLibrary = false
+    var jumpTarget: Binding<String?> = .constant(nil)
+    @AppStorage("galleryColumns") private var density = 3
+    @State private var scrollIndex = 0
+    @State private var isScrolling = false
     @Binding var idsSelected: Set<String>
 
     @EnvironmentObject private var library: PhotosLibraryViewModel
@@ -22,6 +27,7 @@ struct PhotoGrid: View {
 
     private let spacing: CGFloat = 6
     private var columnsCount: Int {
+        if isLibrary { return max(2, min(density, 5)) }
         guard
             isReview
         else { return 3 }
@@ -42,27 +48,57 @@ struct PhotoGrid: View {
             let cell = (geometry.size.width - spacing * CGFloat(columnsCount - 1)) / CGFloat(columnsCount)
             let columns = Array(repeating: GridItem(.fixed(cell), spacing: spacing), count: columnsCount)
 
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
-                    ForEach(sections.isEmpty ? [MediaSection(id: "all", title: "", items: photos)] : sections) { section in
-                        if !section.title.isEmpty {
-                            Text(section.title)
-                                .font(.headline)
-                                .accessibilityAddTraits(.isHeader)
-                        }
-                        if isReview {
-                            Button("Keep group") {
-                                library.review(Set(section.items.map(\.id)), decision: .keep)
-                            }
-                            .font(.subheadline.bold())
-                            .photoControlStyle()
-                        }
-                        grid(section.items, columns: columns, cell: cell)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    gallery(columns: columns, cell: cell)
+                }
+                .onScrollGeometryChange(for: Int.self) { value in
+                    Int(max(0, value.contentOffset.y + value.contentInsets.top) / max(1, cell + spacing)) * columnsCount
+                } action: { _, index in
+                    if isLibrary && sections.isEmpty { scrollIndex = index }
+                }
+                .onScrollPhaseChange { _, phase in isScrolling = phase != .idle }
+                .overlay(alignment: .top) {
+                    if
+                        isLibrary,
+                        sections.isEmpty,
+                        isScrolling,
+                        photos.indices.contains(scrollIndex)
+                    {
+                        Text(photos[scrollIndex].dateTitle)
+                            .font(.caption.bold()).padding(10).photoGlass(in: .capsule)
+                            .allowsHitTesting(false)
                     }
                 }
-                .padding(.bottom, 12)
+                .simultaneousGesture(MagnifyGesture().onEnded { value in
+                    let scale = value.magnification
+                    guard
+                        scale > 1.12 || scale < 0.88
+                    else { return }
+
+                    let anchor = photos.indices.contains(scrollIndex) ? photos[scrollIndex].id : nil
+                    withAnimation(isMotionReduced ? nil : .snappy) {
+                        density = min(5, max(2, columnsCount + (scale < 1 ? 1 : -1)))
+                    }
+                    if
+                        sections.isEmpty,
+                        let anchor
+                    {
+                        proxy.scrollTo(anchor, anchor: .top)
+                    }
+                }, isEnabled: isLibrary && !isSelecting)
+                .onChange(of: jumpTarget.wrappedValue) {
+                    guard
+                        let identifier = jumpTarget.wrappedValue
+                    else { return }
+
+                    jumpTarget.wrappedValue = nil
+                    withAnimation(isMotionReduced ? nil : .snappy) {
+                        proxy.scrollTo(identifier, anchor: .top)
+                    }
+                }
+                .scrollIndicators(.hidden)
             }
-            .scrollIndicators(.hidden)
         }
         .fullScreenCover(item: $survivor) { item in
             PhotoPreview(photo: item, isInspecting: true)
@@ -75,6 +111,31 @@ struct PhotoGrid: View {
                     .navigationTransition(.zoom(sourceID: photo.id, in: namespace))
             }
         }
+    }
+
+    @ViewBuilder
+    private func gallery(columns: [GridItem], cell: CGFloat) -> some View {
+        LazyVStack(alignment: .leading, spacing: 12) {
+            ForEach(sections.isEmpty ? [MediaSection(id: "all", title: "", items: photos)] : sections) { section in
+                if isLibrary && !section.title.isEmpty {
+                    PeriodHeader(section: section)
+                        .id(section.id)
+                } else if !section.title.isEmpty {
+                    Text(section.title)
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                if isReview {
+                    Button("Keep group") {
+                        library.review(Set(section.items.map(\.id)), decision: .keep)
+                    }
+                    .font(.subheadline.bold())
+                    .photoControlStyle()
+                }
+                grid(section.items, columns: columns, cell: cell)
+            }
+        }
+        .padding(.bottom, 12)
     }
 
     @ViewBuilder

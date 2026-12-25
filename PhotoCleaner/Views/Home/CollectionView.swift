@@ -13,6 +13,7 @@ struct CollectionView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var daysOld = 90
+    @State private var isBattlePresented = false
 
     private var items: [PhotoItem] {
         let source = library.catalog.collections[kind, default: []]
@@ -75,7 +76,17 @@ struct CollectionView: View {
             .background { PhotoCleanerBackground() }
             .navigationTitle(kind.title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Done") { dismiss() } }
+            .toolbar {
+                if kind == .similar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Photo Battles", systemImage: "trophy.fill") { isBattlePresented = true }
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .sheet(isPresented: $isBattlePresented) { PhotoBattlesView() }
         }
     }
 
@@ -104,6 +115,8 @@ struct CollectionView: View {
 
     private var explanation: LocalizedStringKey {
         switch kind {
+        case .live: "Open a Live Photo to choose a frame and save a still."
+        case .past: "A past date was detected. Check the booking before deleting."
         case .shortVideos: "Videos shorter than 10 seconds."
         case .largePhotos: "Photos of 10 MB or more. Scan to measure unknown sizes."
         case .documents, .receipts, .tickets, .codes, .memes, .dark, .bright: "Estimated on this device. Check each item before deleting."

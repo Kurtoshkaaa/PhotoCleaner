@@ -7,6 +7,7 @@ struct SmartCleanCard: View {
      */
 
     @EnvironmentObject private var library: PhotosLibraryViewModel
+    @EnvironmentObject private var navigation: RootViewModel
     @Environment(\.cleanerTheme) private var theme
     @Environment(\.dynamicTypeSize) private var sizeText
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
@@ -26,7 +27,7 @@ struct SmartCleanCard: View {
             StorageDashboard(isChoosingGoal: $isChoosingGoal)
             HStack(spacing: 4) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Label("Smart Clean", systemImage: "sparkles")
+                    Label(plan.count > 0 ? "Today’s picks" : "Smart Clean", systemImage: "sparkles")
                         .font(.system(.headline, design: .rounded, weight: .bold))
                         .foregroundStyle(.white.opacity(0.9))
                         .accessibilityAddTraits(.isHeader)
@@ -35,7 +36,17 @@ struct SmartCleanCard: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                if !sizeText.isAccessibilitySize {
+                if
+                    !sizeText.isAccessibilitySize,
+                    plan.count == 0,
+                    !needsScan,
+                    library.scanProgress == nil
+                {
+                    Image(systemName: "checkmark.seal.fill")
+                        .font(.system(size: 52, weight: .bold))
+                        .foregroundStyle(.mint)
+                        .accessibilityHidden(true)
+                } else if !sizeText.isAccessibilitySize {
                     Image(.onboardingImageStep3)
                         .resizable()
                         .scaledToFit()
@@ -88,9 +99,20 @@ struct SmartCleanCard: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.65)
                 .contentTransition(.numericText())
-            Text("^[\(plan.count) item](inflect: true) to review")
-                .font(.subheadline.weight(.medium))
-                .contentTransition(.numericText())
+            let minutes = max(1, Int(ceil(Double(plan.count) / 30)))
+            let estimate = Duration.seconds(minutes * 60).formatted(.units(allowed: [.minutes], width: .abbreviated))
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    Text("^[\(plan.count) item](inflect: true) to review")
+                    Label("~\(estimate)", systemImage: "clock")
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("^[\(plan.count) item](inflect: true) to review")
+                    Label("~\(estimate)", systemImage: "clock")
+                }
+            }
+            .font(.subheadline.weight(.medium))
+            .contentTransition(.numericText())
         } else if library.scanProgress != nil {
             Text("Finding matches…")
                 .font(.system(.title2, design: .rounded, weight: .bold))
@@ -104,18 +126,40 @@ struct SmartCleanCard: View {
         } else {
             Text("All caught up")
                 .font(.system(.title2, design: .rounded, weight: .bold))
-            Text("No new suggestions.").font(.subheadline)
+            let progress = library.session.progress
+            if progress.total > 0 {
+                Label("Level \(progress.level)", systemImage: "star.fill")
+                    .font(.subheadline.bold())
+                    .foregroundStyle(.yellow)
+                if let memory = library.catalog.collections[.memories]?.first {
+                    Button { navigation.destination = "memories" } label: {
+                        HStack(spacing: 10) {
+                            PhotoImage(photo: memory, style: .thumbnail)
+                                .frame(width: 44, height: 44)
+                                .clipShape(.rect(cornerRadius: 12))
+                            Text("On this day").font(.subheadline.bold())
+                            Image(systemName: "chevron.right").font(.caption)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            } else {
+                Text("No new suggestions.").font(.subheadline)
+            }
         }
     }
 
     @ViewBuilder
     private var Recommendations: some View {
         VStack(spacing: 8) {
-            ForEach(plan.suggestions.prefix(2)) { suggestion in
+            ForEach(plan.suggestions.prefix(3)) { suggestion in
                 HStack(spacing: 9) {
-                    Image(systemName: suggestion.kind.symbol)
-                        .frame(width: 20)
-                        .accessibilityHidden(true)
+                    if let image = suggestion.items.first {
+                        PhotoImage(photo: image, style: .thumbnail)
+                            .frame(width: 34, height: 34)
+                            .clipShape(.rect(cornerRadius: 10))
+                            .accessibilityHidden(true)
+                    }
                     Text(suggestion.kind.title)
                     Text(suggestion.items.count, format: .number)
                         .foregroundStyle(.white.opacity(0.82))
@@ -128,8 +172,8 @@ struct SmartCleanCard: View {
                 .font(.subheadline)
                 .accessibilityElement(children: .combine)
             }
-            if plan.suggestions.count > 2 {
-                Text("+ \(plan.suggestions.count - 2) more categories")
+            if plan.suggestions.count > 3 {
+                Text("+ \(plan.suggestions.count - 3) more categories")
                     .font(.footnote)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }

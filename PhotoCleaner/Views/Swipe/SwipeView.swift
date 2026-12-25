@@ -11,12 +11,14 @@ struct SwipeView: View {
     @Environment(\.dynamicTypeSize) private var sizeText
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
 
+    @AppStorage("swipeReach") private var reach = SwipeReach.middle
     @AppStorage("swipeReversed") private var isReversed = false
     @AppStorage("swipeHaptic") private var haptic = SwipeHaptic.medium
     @State private var isTimerPaused = false
     @State private var idCompressible: String?
     @State private var itemCompression: PhotoItem?
     @State private var isGoalReached = false
+    @Namespace private var transitionCard
     @State private var photoPreview: PhotoItem?
     @State private var isSummaryVisible = false
     @State private var isChoosingSession = false
@@ -25,6 +27,8 @@ struct SwipeView: View {
     @Environment(\.cleanerTheme) private var theme
     @State private var idsReady = Set<String>()
     @State private var decision: SwipeSession.Decision?
+    @State private var recentItem: PhotoItem?
+    @GestureState private var undoDistance = 0.0
     @State private var undoOrigin: SwipeSession.Decision?
     @State private var isShowingHistory = false
     @State private var isFocusMode = false
@@ -43,6 +47,7 @@ struct SwipeView: View {
             photoPreview == nil,
             itemCompression == nil,
             !isGoalReached,
+            recentItem == nil,
             photoDetails == nil,
             let identifier = session.idsVisible.first
         else { return false }
@@ -69,6 +74,8 @@ struct SwipeView: View {
             .opacity(0.38 + strength * 0.34)
     }
 
+    private var durationUndo: Double { isMotionReduced ? 0.12 : 0.36 }
+
     private var undoTransition: AnyTransition {
         guard
             !isMotionReduced,
@@ -91,7 +98,12 @@ struct SwipeView: View {
     var body: some View {
         PhotoPage(title: "Swipe", isHeaderVisible: !isFocused, glow: photoGlow) {
             if library.photos.isEmpty {
-                ContentUnavailableView("No photos yet", systemImage: "photo.stack", description: Text("Photos you add to your library will appear here."))
+                ContentUnavailableView {
+                    DeckArtwork(symbol: "photo.stack.fill")
+                    Text("No photos yet")
+                } description: {
+                    Text("Photos you add to your library will appear here.")
+                }
             } else if let photo = library.photosVisible.first {
                 ProgressHeader
 
@@ -100,6 +112,20 @@ struct SwipeView: View {
 
                 Color.clear
                     .overlay { CardStack.disabled(isTimerPaused) }
+                    .matchedTransitionSource(id: "current", in: transitionCard)
+                    .overlay {
+                        if
+                            !isMotionReduced, undoDistance > 0, session.canUndo,
+                            let item = session.lastSwipe.flatMap(library.getItem)
+                        {
+                            PhotoImage(photo: item, style: .thumbnail)
+                                .frame(width: 90, height: 110)
+                                .clipShape(.rect(cornerRadius: 20))
+                                .shadow(radius: 8)
+                                .scaleEffect(min(1.5, 0.7 + undoDistance / 120))
+                                .allowsHitTesting(false)
+                        }
+                    }
                     .overlay {
                         if isTimerPaused {
                             Button("Resume", systemImage: "play.fill") { isTimerPaused = false }
@@ -120,21 +146,43 @@ struct SwipeView: View {
                 /*
                  */
 
-                PhotoDecisionBar {
-                    decisionButton(.getChoice(isRight: false, isReversed: isReversed), photo: photo)
-                    UndoButton
-                    decisionButton(.getChoice(isRight: true, isReversed: isReversed), photo: photo)
+                if !isFocused && !sizeText.isAccessibilitySize {
+                    RecentDecisions(item: $recentItem)
+                        .disabled(decision != nil || undoOrigin != nil)
                 }
+
+                PhotoDecisionBar {
+                    if reach == .left { UndoButton }
+                    decisionButton(.getChoice(isRight: false, isReversed: isReversed), photo: photo)
+                    if reach == .middle { UndoButton }
+                    decisionButton(.getChoice(isRight: true, isReversed: isReversed), photo: photo)
+                    if reach == .right { UndoButton }
+                }
+                .frame(maxWidth: reach == .middle ? .infinity : 320)
+                .frame(maxWidth: .infinity, alignment: reach == .left ? .leading : .trailing)
                 .disabled(isTimerPaused)
                 .allowsHitTesting(decision == nil && undoOrigin == nil)
-                .padding(.top, 6)
-                .padding(.bottom, 18)
+                .padding(.top, 4)
+                .padding(.bottom, 12)
             } else {
                 SessionSummary
             }
         }
-        .toolbarVisibility(isFocused ? .hidden : .automatic, for: .tabBar)
+        .sheet(item: $recentItem) { item in
+            DecisionEditor(photo: item)
+        }
         .animation(isMotionReduced ? nil : .easeInOut(duration: 0.24), value: photoAccent)
+        .task(id: undoOrigin) {
+            guard
+                undoOrigin != nil
+            else { return }
+
+            // Image loading may animate indefinitely. Only lock input for the card transition.
+            do {
+                try await Task.sleep(for: .seconds(durationUndo))
+                undoOrigin = nil
+            } catch {}
+        }
         .onChange(of: session.batch?.timerID) { isTimerPaused = false }
         .onChange(of: session.idsVisible.first) {
             feedback = nil
@@ -175,7 +223,12 @@ struct SwipeView: View {
             PhotoDetails(photo: photo)
         }
         .fullScreenCover(item: $photoPreview) { photo in
-            PhotoPreview(photo: photo, isSwipe: true, isZoomed: isZoomed)
+            if isMotionReduced {
+                PhotoPreview(photo: photo, isSwipe: true, isZoomed: isZoomed)
+            } else {
+                PhotoPreview(photo: photo, isSwipe: true, isZoomed: isZoomed)
+                    .navigationTransition(.zoom(sourceID: "current", in: transitionCard))
+            }
         }
         .sensoryFeedback(trigger: session.countReviewed) { _, _ in haptic.impact }
     }
@@ -205,7 +258,8 @@ struct SwipeView: View {
                         photoPreview = item
                     },
                     favoriteAction: { library.favorite(item) },
-                    skipAction: { library.skip(item.id) },
+                    postponeAction: { library.postpone(item.id, days: $0) },
+                    moveAction: { library.skip(item.id) },
                     swipeAction: { swipe($0, photo: item) }
                 )
                 .zIndex(Double(3 - index))
@@ -291,6 +345,7 @@ struct SwipeView: View {
 
             ProgressView(value: Double(session.countReviewed), total: Double(session.ids.count))
                 .tint(theme.light)
+                .shadow(color: theme.color.opacity(0.72), radius: 5)
                 .accessibilityHidden(true)
         }
         .animation(isMotionReduced ? nil : .snappy(duration: 0.24), value: session.countReviewed)
@@ -300,6 +355,13 @@ struct SwipeView: View {
     private var PhotoMenu: some View {
         if let item = library.photosVisible.first {
             Menu {
+                Menu("Later", systemImage: "clock") {
+                    ForEach([1, 7, 30], id: \.self) { days in
+                        Button(days == 1 ? "Tomorrow" : days == 7 ? "In a week" : "In 30 days") {
+                            library.postpone(item.id, days: days)
+                        }
+                    }
+                }
                 Button(isFocused ? "Exit focus mode" : "Focus mode", systemImage: "viewfinder", action: toggleFocus)
                 if isFocused {
                     Button("Decision history", systemImage: "clock.arrow.circlepath") {
@@ -394,6 +456,12 @@ struct SwipeView: View {
             .buttonBorderShape(.circle)
             .controlSize(.extraLarge)
             .disabled(!session.canUndo)
+            .scaleEffect(isMotionReduced ? 1 : 1 + min(undoDistance / 350, 0.2))
+            .simultaneousGesture(DragGesture(minimumDistance: 12)
+                .updating($undoDistance) { value, distance, _ in distance = max(0, -value.translation.height) }
+                .onEnded { value in
+                    if value.translation.height < -55 { undoSwipe() }
+                })
     }
 
     @ViewBuilder
@@ -504,11 +572,9 @@ struct SwipeView: View {
             let last = session.undoDecision
         else { return }
 
-        withAnimation(isMotionReduced ? .linear(duration: 0.12) : .spring(duration: 0.36, bounce: 0.13)) {
-            undoOrigin = last
+        undoOrigin = last
+        withAnimation(isMotionReduced ? .linear(duration: durationUndo) : .spring(duration: durationUndo, bounce: 0.13)) {
             library.undo()
-        } completion: {
-            undoOrigin = nil
         }
     }
 

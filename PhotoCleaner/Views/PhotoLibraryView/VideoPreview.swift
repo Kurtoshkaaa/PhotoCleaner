@@ -9,9 +9,19 @@ struct VideoPreview: View {
      */
 
     let photo: PhotoItem
+    private struct EditorInput: Identifiable {
+        let id = UUID()
+        let asset: AVAsset
+        let start: Double
+    }
+
     @Binding var isReady: Bool
     @State private var player: AVPlayer?
     @State private var request: PHImageRequestID?
+    var canEdit = true
+    @State private var frames: [CGImage] = []
+    @State private var editor: EditorInput?
+    @State private var isCompressing = false
     @State private var hasFailed = false
 
     /*
@@ -29,7 +39,27 @@ struct VideoPreview: View {
                 ProgressView()
             }
         }
+        .safeAreaInset(edge: .bottom) {
+            if let player {
+                VideoControls
+                    .padding(.horizontal, 16)
+                    .task {
+                        if let asset = player.currentItem?.asset {
+                            frames = await VideoStudio.frames(asset, count: 9)
+                        }
+                    }
+            }
+        }
         .onAppear(perform: loadVideo)
+        .sheet(isPresented: $isCompressing) {
+            NavigationStack {
+                CompressionEditor(item: photo) { isCompressing = false }
+                    .toolbar { Button("Close") { isCompressing = false } }
+            }
+        }
+        .sheet(item: $editor) { input in
+            VideoHighlightEditor(asset: input.asset, item: photo, frames: frames, startTime: input.start)
+        }
         .onDisappear {
             if let request {
                 PHImageManager.default().cancelImageRequest(request)
@@ -44,6 +74,49 @@ struct VideoPreview: View {
     /*
      MARK: - Actions
      */
+
+    @ViewBuilder
+    private var VideoControls: some View {
+        VStack(spacing: 8) {
+            if !frames.isEmpty {
+                VideoFilmstrip(frames: frames) { seek(photo.asset.duration * $0) }
+            }
+            if
+                canEdit,
+                photo.asset.duration.isFinite,
+                photo.asset.duration > 0.01
+            {
+                ViewThatFits(in: .horizontal) {
+                    HStack { EditingButtons }
+                    VStack { EditingButtons }
+                }
+                .photoControlStyle()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var EditingButtons: some View {
+        Button("Trim", systemImage: "scissors") {
+            guard
+                let player,
+                let asset = player.currentItem?.asset
+            else { return }
+
+            player.pause()
+            editor = EditorInput(asset: asset, start: player.currentTime().seconds)
+        }
+        .accessibilityHint("Video highlights")
+        Button("Compress") {
+            player?.pause()
+            isCompressing = true
+        }
+    }
+
+    private func seek(_ seconds: Double) {
+        player?.pause()
+        player?.seek(to: CMTime(seconds: seconds, preferredTimescale: 600))
+    }
 
     private func loadVideo() {
         hasFailed = false

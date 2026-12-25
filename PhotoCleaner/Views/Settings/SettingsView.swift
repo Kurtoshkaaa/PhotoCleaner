@@ -30,6 +30,7 @@ struct SettingsView: View {
     @StateObject
     private var viewModel = SettingsViewModel()
 
+    @AppStorage(WidgetSnapshot.memoryKey) private var isMemoryWidgetEnabled = false
     @AppStorage(PhotoGlassPreferences.key) private var isGlassEnabled = true
     @Environment(\.accessibilityReduceTransparency) private var isTransparencyReduced
 
@@ -129,9 +130,19 @@ struct SettingsView: View {
             }
 
             SettingsDivider()
+            NavigationLink {
+                ProtectionView()
+            } label: {
+                SettingsRow(symbol: "checkmark.shield.fill", color: .teal, title: "Protection", value: "", accessory: "chevron.right")
+            }
+            SettingsDivider()
             SettingsToggle(symbol: "heart.fill", color: PhotoCleanerStyle.pink, title: "Protect favorites",
                            detail: "Skip favorites in Swipe and Review.", isOn: $library.isProtectingFavorites)
 
+            SettingsDivider()
+            SettingsToggle(symbol: "photo.on.rectangle", color: .purple, title: "Photos in the Memories widget",
+                           detail: "Show a photo from this day on the Home Screen.", isOn: $isMemoryWidgetEnabled)
+                .onChange(of: isMemoryWidgetEnabled) { library.updateMemoryWidget() }
             SettingsDivider()
             SettingsToggle(symbol: "trash.fill", color: .orange, title: "Confirm deletion", isOn: $shouldConfirmDelete)
 

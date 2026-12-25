@@ -49,6 +49,7 @@ struct MediaScanChecks {
         var summary = try JSONDecoder().decode(ScanResult.self, from: Data(
             #"{"duplicates":[],"similar":[],"blurry":[],"sizes":{},"versions":{},"unavailable":0,"isPartial":false}"#.utf8
         ))
+        precondition(summary.refreshed(for: [])?.isPartial == true)
         precondition(summary.recommendations.isEmpty && summary.categories == nil)
         summary.categories = ["Documents": ["a"], "Tickets": ["b", "a"], "Memes & captions": ["c"], "QR codes": ["d"]]
         precondition(summary.idsImportant == ["a", "b", "d"])

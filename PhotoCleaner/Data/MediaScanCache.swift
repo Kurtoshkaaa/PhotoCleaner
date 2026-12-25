@@ -12,6 +12,7 @@ nonisolated struct MediaScanRecord: Codable {
     var digest: String?
     var sample: MediaSample?
     var categories: [String]?
+    var analysisVersion: Int?
     var isUnavailable = false
 }
 

@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import UserNotifications
 
 @main
 struct PhotoCleanerApp: App {
@@ -19,6 +20,14 @@ struct PhotoCleanerApp: App {
 
     @StateObject private var subscriptions = SubscriptionStore()
     
+    /*
+     MARK: - Init
+     */
+
+    init() {
+        UNUserNotificationCenter.current().delegate = CleanerNotifications.shared
+    }
+
     /*
      MARK: - Body
      */
@@ -42,7 +51,18 @@ struct PhotoCleanerApp: App {
             .background(PhotoCleanerStyle.background.ignoresSafeArea())
             .environmentObject(subscriptions)
             .modifier(PhotoGlassPreferences())
+            .modifier(SwitcherPrivacy())
             .scrollIndicators(.hidden)
+            .task { await CleaningActivity.clearInterrupted() }
+            .onOpenURL { url in
+                if
+                    url.scheme == "photocleaner-kurto",
+                    let route = url.host,
+                    ["quick", "daily", "storage", "week", "memories", "streak", "new", "battle", "rules", "compress"].contains(route)
+                {
+                    UserDefaults.standard.set(route, forKey: "widgetRoute")
+                }
+            }
             .task { await subscriptions.observeTransactions() }
             .task { await subscriptions.observeStatus() }
             .animation(

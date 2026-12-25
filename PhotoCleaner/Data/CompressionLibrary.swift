@@ -122,6 +122,10 @@ nonisolated enum CompressionLibrary {
     // identities again in case Photos changed while the user was comparing.
     @concurrent
     static func removeOriginal(_ item: PhotoItem, after receipt: CompressionReceipt) async throws {
+        guard
+            await PhotoProtection.allowsRemoval([item.id])
+        else { throw CompressionError.protected }
+
         let source = try original(for: item)
         guard
             source.canPerform(.delete)

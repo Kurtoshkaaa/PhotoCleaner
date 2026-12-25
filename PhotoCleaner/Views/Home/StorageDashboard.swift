@@ -21,17 +21,29 @@ struct StorageDashboard: View {
         if let storage = library.storage {
             VStack(alignment: .leading, spacing: 12) {
                 let layout = sizeText.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(spacing: 14))
-                layout {
-                    StorageRing(snapshot: storage, isCompact: true)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("iPhone storage").font(.headline)
-                        Text("\(storage.free.fileSizeTitle) free of \(storage.total.fileSizeTitle)")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.white.opacity(0.86))
-                            .contentTransition(.numericText())
+                Button {
+                    navigation.destination = "storage"
+                } label: {
+                    layout {
+                        StorageRing(snapshot: storage, isCompact: true, split: library.catalog.photoFraction)
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack {
+                                Text("iPhone storage").font(.headline)
+                                Image(systemName: "chevron.right").font(.caption.bold())
+                            }
+                            Text("\(storage.free.fileSizeTitle) free of \(storage.total.fileSizeTitle)")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.white.opacity(0.86))
+                                .contentTransition(.numericText())
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .multilineTextAlignment(.leading)
+                    .contentShape(.rect)
                 }
+                .buttonStyle(.plain)
+                .accessibilityHint("Storage insights")
+                .accessibilityIdentifier("storage-insights")
 
                 /*
                  */

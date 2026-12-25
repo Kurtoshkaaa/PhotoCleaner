@@ -13,8 +13,11 @@ struct HomeView: View {
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @AppStorage("quickCleanCount") private var quickCleanCount = 20
     @AppStorage("dailyReviewGoal") private var dailyGoal = 20
-    @State private var isChoosingSession = false
-    @State private var isCompressing = false
+    @AppStorage("homeBlockOrder") private var order = ""
+    @State private var isEditingHome = false
+    @AppStorage(HomeBlock.hiddenKey) private var blocksHidden = ""
+    @State private var isRefreshing = false
+    @State private var tool: HomeTool?
     @State private var planSelected: SmartCleanPlan?
     @State private var collectionSelected: CollectionKind?
     @State private var collectionFilter = CollectionFilter.highlights
@@ -22,6 +25,15 @@ struct HomeView: View {
     @State private var isActivityPresented = false
 
     private var session: SwipeSession { library.session }
+
+    private var shouldResume: Bool {
+        !session.idsVisible.isEmpty && (session.batch != nil || session.countReviewed > 0)
+    }
+
+    private var blocks: [HomeBlock] {
+        let hidden = HomeBlock.hidden(blocksHidden)
+        return HomeBlock.ordered(order).filter { !hidden.contains($0) }
+    }
 
     /*
      MARK: - Body
@@ -34,52 +46,88 @@ struct HomeView: View {
                     if library.photos.isEmpty {
                         EmptyLibrary
                     } else {
-                        SmartCleanCard { planSelected = $0 }
-                    }
+                        Greeting
 
-                    if
-                        !session.idsVisible.isEmpty,
-                        !session.isQuick,
-                        session.batch != nil || session.countReviewed > 0
-                    {
-                        Button(action: navigation.showSwipe) {
-                            HStack {
-                                Image(systemName: "play.circle.fill")
-                                Text("Resume · \(session.title)")
-                                Spacer()
-                                Text("\(session.countReviewed)/\(session.ids.count)")
+                        if blocks.contains(.actions) {
+                            if shouldResume {
+                                Session
+                            } else if !library.additions.items.isEmpty {
+                                NewLink
                             }
-                            .font(.subheadline.bold())
-                            .padding(16)
-                            .photoGlass(in: .rect(cornerRadius: 20))
                         }
-                        .buttonStyle(.plain)
-                    }
 
-                    /*
-                     */
-
-                    if !library.photos.isEmpty {
-                        if session.batch == nil || session.isQuick || session.idsVisible.isEmpty {
-                            QuickClean
+                        ForEach(blocks, id: \.self) { block in
+                            switch block {
+                            case .today: SmartCleanCard { planSelected = $0 }
+                            case .actions:
+                                if
+                                    !shouldResume,
+                                    library.additions.items.isEmpty
+                                {
+                                    QuickClean
+                                }
+                                if shouldResume || library.additions.items.isEmpty {
+                                    NewLink
+                                }
+                                if !session.later.isEmpty { LaterCard() }
+                                HomeTools(tool: $tool)
+                                PinnedRulesRow()
+                            case .reports:
+                                ReportLink
+                                Activity
+                            case .groups:
+                                ScanHeader
+                                CollectionFilters
+                                Collections
+                            case .memories: Memories
+                            }
                         }
-                        Tools
-                        ReportLink
-                        ScanHeader
-                        CollectionFilters
-                        Collections
-                        Memories
                     }
-                    Activity
                 }
                 .padding(.bottom, 26)
             }
             .scrollIndicators(.hidden)
-            .sheet(isPresented: $isChoosingSession) {
-                SessionPicker()
+            .refreshable {
+                isRefreshing = true
+                defer { isRefreshing = false }
+                await library.refreshAndWait()
             }
-            .sheet(isPresented: $isCompressing) {
-                CompressionView()
+            .overlay(alignment: .top) {
+                if isRefreshing {
+                    Image(.splashLogo)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 46, height: 46)
+                        .padding(6)
+                        .photoGlass(in: .circle)
+                        .accessibilityLabel("Loading photos…")
+                        .transition(isMotionReduced ? .opacity : .scale.combined(with: .opacity))
+                        .allowsHitTesting(false)
+                }
+            }
+            .animation(isMotionReduced ? nil : .snappy, value: isRefreshing)
+            .onChange(of: navigation.destination, initial: true) {
+                switch navigation.destination {
+                case "week": isReportPresented = true
+                case "daily", "streak": isActivityPresented = true
+                case "memories": collectionSelected = .memories
+                default:
+                    if let route = HomeTool(rawValue: navigation.destination) { tool = route }
+                }
+                navigation.destination = ""
+            }
+            .sheet(isPresented: $isEditingHome) { HomeEditor(order: $order) }
+            .sheet(item: $tool) { selection in
+                switch selection {
+                case .modes: SessionPicker()
+                case .battle: PhotoBattlesView()
+                case .rules: SavedRulesView()
+                case .events: MomentsView()
+                case .videos: VideoMatchesView()
+                case .compress: CompressionView()
+                case .new: NewMediaView()
+                case .storage: StorageInsightsView()
+                }
             }
             .sheet(item: $planSelected) { plan in
                 SmartCleanReview(plan: plan)
@@ -92,6 +140,83 @@ struct HomeView: View {
                 ActivityView(progress: session.progress)
             }
         }
+    }
+
+    @ViewBuilder
+    private var Greeting: some View {
+        HStack {
+            let hour = Calendar.current.component(.hour, from: .now)
+            Label(hour < 6 || hour >= 18 ? "Good evening" : hour < 12 ? "Good morning" : "Good afternoon",
+                  systemImage: hour < 6 || hour >= 18 ? "moon.stars.fill" : "sun.max.fill")
+                .font(.system(.headline, design: .rounded, weight: .bold))
+                .foregroundStyle(theme.light)
+            Spacer()
+            Button("Customize Home", systemImage: "slider.horizontal.3") { isEditingHome = true }
+                .labelStyle(.iconOnly)
+                .photoControlStyle()
+        }
+    }
+
+    @ViewBuilder
+    private var Session: some View {
+        Button(action: navigation.showSwipe) {
+            HStack(spacing: 14) {
+                if !sizeText.isAccessibilitySize {
+                    HomePreviews(items: library.photosVisible)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Resume · \(session.title)")
+                        .font(.system(.headline, design: .rounded, weight: .bold))
+                    Text("\(session.countReviewed) of \(session.ids.count) reviewed")
+                        .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+                    ProgressView(value: Double(session.countReviewed), total: Double(max(session.ids.count, 1)))
+                        .tint(theme.light)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "play.circle.fill")
+                    .font(.title)
+                    .foregroundStyle(theme.light)
+            }
+            .multilineTextAlignment(.leading)
+            .padding(16)
+            .photoGlass(in: .rect(cornerRadius: 24), isInteractive: true)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("home-resume")
+    }
+
+    @ViewBuilder
+    private var NewLink: some View {
+        let new = library.additions
+        Button { tool = .new } label: {
+            HStack(spacing: 12) {
+                if
+                    !new.items.isEmpty,
+                    !sizeText.isAccessibilitySize
+                {
+                    HomePreviews(items: Array(new.items.prefix(3)))
+                } else {
+                    Image(systemName: "photo.badge.plus")
+                        .font(.title3.bold())
+                        .foregroundStyle(theme.light)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Only new").font(.headline)
+                    if !new.items.isEmpty {
+                        Text("\(new.items.count) items · \(new.volume.title)")
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                Image(systemName: new.items.isEmpty ? "bell.badge" : "chevron.right")
+                    .foregroundStyle(theme.light)
+            }
+            .padding(16)
+            .photoGlass(in: .rect(cornerRadius: 22), isInteractive: true)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("home-new")
     }
 
     @ViewBuilder
@@ -155,32 +280,6 @@ struct HomeView: View {
     }
 
     @ViewBuilder
-    private var Tools: some View {
-        let layout = sizeText.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
-        layout {
-            Button {
-                isChoosingSession = true
-            } label: {
-                Label("Modes", systemImage: "square.grid.2x2.fill")
-                    .frame(maxWidth: .infinity)
-            }
-            .accessibilityIdentifier("home-modes")
-
-            Button {
-                isCompressing = true
-            } label: {
-                Label("Compress", systemImage: "arrow.down.right.and.arrow.up.left")
-                    .frame(maxWidth: .infinity)
-            }
-            .accessibilityIdentifier("home-compress")
-        }
-        .font(.subheadline.bold())
-        .controlSize(.large)
-        .foregroundStyle(theme.light)
-        .photoControlStyle()
-    }
-
-    @ViewBuilder
     private var ReportLink: some View {
         Button { isReportPresented = true } label: {
             HStack(spacing: 12) {
@@ -218,7 +317,8 @@ struct HomeView: View {
                     library.smartClean.count > 0
                 {
                     Button("Rescan", systemImage: "arrow.clockwise", action: library.startScan)
-                        .photoControlStyle()
+                        .labelStyle(.iconOnly)
+                        .photoControlStyle().controlSize(.large)
                 }
             }
             if
@@ -260,23 +360,25 @@ struct HomeView: View {
     @ViewBuilder
     private var Collections: some View {
         let kinds = collectionFilter.kinds
-        let columns = sizeText.isAccessibilitySize ? 1 : 2
-        LazyVStack(spacing: 12) {
-            ForEach(Array(stride(from: 0, to: kinds.count, by: columns)), id: \.self) { start in
-                HStack(spacing: 12) {
-                    ForEach(kinds[start...].prefix(columns)) { kind in
-                        let items = library.catalog.collections[kind, default: []]
-                        Button { collectionSelected = kind } label: {
-                            let isPending = (kind.needsScan && library.scan == nil) ||
-                                (CollectionKind.insights.contains(kind) && library.scan?.categories == nil)
-                            CollectionTile(kind: kind, items: items, volume: library.catalog.volumes[kind], isPending: isPending)
-                        }
-                        .buttonStyle(.plain)
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: 12) {
+                ForEach(kinds) { kind in
+                    let items = library.catalog.collections[kind, default: []]
+                    let isPending = (kind.needsScan && library.scan == nil) ||
+                        (CollectionKind.insights.contains(kind) && library.scan?.categories == nil)
+                    Button { collectionSelected = kind } label: {
+                        CollectionTile(kind: kind, items: items, volume: library.catalog.volumes[kind], isPending: isPending)
+                            .frame(width: sizeText.isAccessibilitySize ? 252 : 172)
                     }
+                    .buttonStyle(.plain)
                 }
-                .fixedSize(horizontal: false, vertical: true)
             }
+            .scrollTargetLayout()
+            .padding(.vertical, 4)
         }
+        .scrollTargetBehavior(.viewAligned)
+        .scrollIndicators(.hidden)
+        .id(collectionFilter)
     }
 
     @ViewBuilder

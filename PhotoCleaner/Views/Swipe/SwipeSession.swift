@@ -48,13 +48,51 @@ nonisolated struct SwipeSession: Codable {
         }
     }
 
+    // Keep the common swipe compact, and store only the changes to a batch.
+    private enum Action: Codable {
+        case swipe(String, day: String?)
+        case favorite(String, version: Date, day: String?)
+        case postpone(String, indexQuick: Int?)
+        case move(String, indexDeferred: Int?, indexQuick: Int?)
+        case review(Changes)
+
+        var identifier: String? {
+            switch self {
+            case let .swipe(id, _), let .favorite(id, _, _), let .postpone(id, _), let .move(id, _, _): id
+            case .review(let changes): changes.ids.first
+            }
+        }
+
+        func involves(_ ids: Set<String>) -> Bool {
+            if case .review(let changes) = self { return !ids.isDisjoint(with: changes.ids) }
+            return identifier.map(ids.contains) ?? false
+        }
+    }
+
+    private struct Changes: Codable {
+        let ids: Set<String>
+        let activityDay: String?
+        let activityAdded: Set<String>?
+        let kept: Set<String>
+        let marked: Set<String>
+        let matches: [String: DuplicateMatch]
+        let later: [String: Date]
+        // A restored queue always predates this app launch.
+        var markedThisSession = Set<String>()
+
+        private enum CodingKeys: CodingKey {
+            case ids, activityDay, activityAdded, kept, marked, matches, later
+        }
+    }
+
     // New persisted properties are optional to keep pre-collection saves readable.
     private enum CodingKeys: CodingKey {
-        case idsKept, idsMarked, history, batch, idsDeferred, activity, quick, idsReviewed, duplicateMatches
+        case idsKept, idsMarked, history, actions, batch, idsDeferred, postponed, activity, quick, idsReviewed, duplicateMatches
     }
 
     private(set) var idsKept = Set<String>()
     private(set) var idsMarked = Set<String>()
+    private(set) var idsSessionMarked = Set<String>()
     private(set) var duplicateMatches: [String: DuplicateMatch]?
     private(set) var batch: Batch?
     private(set) var quick: Batch?
@@ -62,9 +100,13 @@ nonisolated struct SwipeSession: Codable {
     private(set) var ids: [String] = []
     private(set) var indexCurrent = 0
 
+    private var postponed: [String: Date]?
+    var later: [String: Date] { postponed ?? [:] }
+
     private var idsDeferred: [String]?
     // The undo stack belongs to the active batch. The decision list spans batches.
-    private var history: [String] = []
+    private var history: [String] = [] // IDs from older saves, migrated on first refresh.
+    private var actions: [Action]?
     private var idsReviewed: [String]?
     private var available = Set<String>()
     private var idsDefault: [String] = []
@@ -82,11 +124,19 @@ nonisolated struct SwipeSession: Codable {
     var countReviewed: Int { countKept + countMarked }
     private(set) var countKept = 0
     private(set) var countMarked = 0
-    var canUndo: Bool { !history.isEmpty }
+    var lastSwipe: String? { actions?.last?.identifier }
+    var canUndo: Bool { lastSwipe != nil }
+    var favoriteToUndo: (id: String, version: Date)? {
+        guard
+            case .favorite(let identifier, let version, _) = actions?.last
+        else { return nil }
+
+        return (identifier, version)
+    }
     var idsHistory: [String] { idsReviewed ?? history }
     var undoDecision: Decision? {
         guard
-            let identifier = history.last
+            let identifier = lastSwipe
         else { return nil }
 
         return idsMarked.contains(identifier) ? .trash : .keep
@@ -117,7 +167,7 @@ nonisolated struct SwipeSession: Codable {
             return quick.ids
         }
         let size = [10, 20, 30, 50].contains(count) ? count : 20
-        return Array(idsDefault.lazy.filter { !isReviewed($0) }.prefix(size))
+        return Array(idsDefault.lazy.filter { !isReviewed($0) && postponed?[$0] == nil }.prefix(size))
     }
 
     /*
@@ -126,16 +176,37 @@ nonisolated struct SwipeSession: Codable {
 
     mutating func updatePhotos(_ identifiers: [String], all: Set<String>, protected: Set<String>) {
         available = all
+        postponed = postponed?.filter { all.contains($0.key) }
         idsDefault = identifiers.filter { !protected.contains($0) }
         excluded = protected
         idsKept.formIntersection(all)
         idsMarked.formIntersection(all)
         idsMarked.subtract(protected)
+        idsSessionMarked.formIntersection(idsMarked)
         duplicateMatches = duplicateMatches?.filter { idsMarked.contains($0.key) }
         if idsReviewed == nil {
             // Older saves only recorded order within the current batch.
             let older = idsKept.union(idsMarked).subtracting(history)
             idsReviewed = older.sorted() + history
+        }
+        if actions == nil {
+            let day = progress.todayKey
+            actions = history.filter(isReviewed).map { .swipe($0, day: day) }
+            history.removeAll()
+        }
+        actions?.removeAll { action in
+            switch action {
+            case .review(let changes):
+                return !changes.ids.isSubset(of: all) || !changes.ids.isDisjoint(with: protected)
+            case .favorite(let identifier, _, _):
+                return !all.contains(identifier)
+            default:
+                guard
+                    let identifier = action.identifier
+                else { return true }
+
+                return !all.contains(identifier) || protected.contains(identifier)
+            }
         }
         pruneHistory()
         batch?.ids.removeAll { !all.contains($0) }
@@ -149,7 +220,7 @@ nonisolated struct SwipeSession: Codable {
         if selection?.isQuick == true {
             quick = selection
         }
-        history.removeAll()
+        actions = []
         idsDeferred = nil
         rebuildOrder()
     }
@@ -164,6 +235,39 @@ nonisolated struct SwipeSession: Codable {
         batch?.timeRemaining = max(0, seconds)
     }
 
+    mutating func postpone(_ identifier: String, until date: Date) {
+        guard
+            available.contains(identifier),
+            !excluded.contains(identifier),
+            postponed?[identifier] == nil,
+            !isReviewed(identifier)
+        else { return }
+
+        actions?.append(.postpone(identifier, indexQuick: quick?.ids.firstIndex(of: identifier)))
+        if postponed == nil { postponed = [:] }
+        postponed?[identifier] = date
+        quick?.ids.removeAll { $0 == identifier }
+        if
+            ids.indices.contains(indexCurrent),
+            ids[indexCurrent] == identifier
+        {
+            ids.remove(at: indexCurrent)
+            membership.remove(identifier)
+            advance()
+        } else {
+            rebuildOrder()
+        }
+    }
+
+    mutating func returnLater(_ selection: Set<String>) {
+        actions?.removeAll {
+            if case .postpone(let identifier, _) = $0 { return selection.contains(identifier) }
+            return false
+        }
+        for identifier in selection { postponed?[identifier] = nil }
+        rebuildOrder()
+    }
+
     mutating func skip(_ identifier: String) {
         guard
             canSkip,
@@ -171,6 +275,8 @@ nonisolated struct SwipeSession: Codable {
         else { return }
 
         var deferred = idsDeferred ?? []
+        let indexQuick = isQuick ? quick?.ids.firstIndex(of: identifier) : nil
+        actions?.append(.move(identifier, indexDeferred: deferred.firstIndex(of: identifier), indexQuick: indexQuick))
         deferred.removeAll { $0 == identifier }
         deferred.append(identifier)
         idsDeferred = deferred
@@ -178,7 +284,6 @@ nonisolated struct SwipeSession: Codable {
         ids.append(identifier)
         if isQuick {
             quick?.ids = ids
-            batch?.ids = ids
         }
         advance()
     }
@@ -190,30 +295,88 @@ nonisolated struct SwipeSession: Codable {
             ids[indexCurrent] == identifier
         else { return }
 
-        history.append(identifier)
+        let day = progress.getNewDay(for: identifier)
+        actions?.append(.swipe(identifier, day: day))
         applyDecision(decision, to: [identifier])
     }
 
+    mutating func markFavorite(_ identifier: String, version: Date) {
+        guard
+            available.contains(identifier),
+            !isReviewed(identifier)
+        else { return }
+
+        let day = progress.getNewDay(for: identifier)
+        actions?.append(.favorite(identifier, version: version, day: day))
+        applyDecision(.keep, to: [identifier])
+    }
+
     mutating func review(_ selection: Set<String>, decision: Decision) {
-        let valid = selection.intersection(available)
-        history.removeAll { valid.contains($0) }
+        var valid = selection.intersection(available)
+        valid.subtract(decision == .keep ? idsKept : idsMarked)
+        if decision == .trash { valid.subtract(excluded) }
+        guard
+            !valid.isEmpty
+        else { return }
+
+        let fresh = valid.subtracting(idsMarked).subtracting(idsKept)
+        let activity = progress.getNewReviews(fresh)
+        let changes = Changes(ids: valid, activityDay: activity.day, activityAdded: activity.ids,
+                              kept: valid.intersection(idsKept), marked: valid.intersection(idsMarked),
+                              matches: duplicateMatches?.filter { valid.contains($0.key) } ?? [:],
+                              later: postponed?.filter { valid.contains($0.key) } ?? [:],
+                              markedThisSession: valid.intersection(idsSessionMarked))
+        actions?.append(.review(changes))
         applyDecision(decision, to: valid)
     }
 
     mutating func undo() {
         guard
-            let identifier = history.popLast(),
-            let index = ids.firstIndex(of: identifier)
+            let action = actions?.popLast()
         else { return }
 
-        if idsMarked.remove(identifier) != nil { countMarked -= 1 }
-        duplicateMatches?[identifier] = nil
-        if idsKept.remove(identifier) != nil { countKept -= 1 }
-        if let position = idsReviewed?.lastIndex(of: identifier) {
-            idsReviewed?.remove(at: position)
+        switch action {
+        case .move(let identifier, let indexDeferred, let indexQuick):
+            idsDeferred?.removeAll { $0 == identifier }
+            if let indexDeferred {
+                let position = min(indexDeferred, idsDeferred?.count ?? 0)
+                idsDeferred?.insert(identifier, at: position)
+            }
+            restoreQuick(identifier, at: indexQuick)
+        case .postpone(let identifier, let indexQuick):
+            postponed?[identifier] = nil
+            restoreQuick(identifier, at: indexQuick)
+        case .review(let changes):
+            idsKept.subtract(changes.ids)
+            idsMarked.subtract(changes.ids)
+            idsSessionMarked.subtract(changes.ids)
+            idsKept.formUnion(changes.kept)
+            idsMarked.formUnion(changes.marked.subtracting(excluded))
+            idsSessionMarked.formUnion(changes.markedThisSession.intersection(idsMarked))
+            for identifier in changes.ids {
+                duplicateMatches?[identifier] = changes.matches[identifier]
+            }
+            activity?.undo(changes.activityAdded ?? [], day: changes.activityDay)
+            for (identifier, date) in changes.later { postponed?[identifier] = date }
+            pruneHistory()
+        case .swipe(let identifier, let day), .favorite(let identifier, _, let day):
+            if idsMarked.remove(identifier) != nil { countMarked -= 1 }
+            idsSessionMarked.remove(identifier)
+            duplicateMatches?[identifier] = nil
+            if idsKept.remove(identifier) != nil { countKept -= 1 }
+            if let position = idsReviewed?.lastIndex(of: identifier) {
+                idsReviewed?.remove(at: position)
+            }
+            activity?.undo([identifier], day: day)
+            if
+                !excluded.contains(identifier),
+                let index = ids.prefix(indexCurrent).lastIndex(of: identifier)
+            {
+                indexCurrent = index
+                return
+            }
         }
-        activity?.undo(identifier)
-        indexCurrent = min(indexCurrent, index)
+        rebuildOrder()
     }
 
     mutating func startOver() {
@@ -226,13 +389,18 @@ nonisolated struct SwipeSession: Codable {
             quick?.ids.removeAll { protected.contains($0) }
             batch?.ids.removeAll { protected.contains($0) }
         }
-        history.removeAll()
+        actions = []
         idsDeferred = nil
         rebuildOrder()
     }
 
     func isReviewed(_ identifier: String) -> Bool {
         idsKept.contains(identifier) || idsMarked.contains(identifier)
+    }
+
+    func canDelete(_ selection: Set<String>, isSessionOnly: Bool) -> Bool {
+        !selection.isEmpty && selection == (isSessionOnly ? idsSessionMarked : idsMarked)
+            && selection.isSubset(of: idsMarked) && selection.isDisjoint(with: excluded)
     }
 
     /*
@@ -282,9 +450,14 @@ nonisolated struct SwipeSession: Codable {
         }
     }
 
-    func getStaleCopies(getVersionAction: (String) -> Date?) -> Set<String> {
+    func getStaleCopies(removing selection: Set<String>? = nil, getVersionAction: (String) -> Date?) -> Set<String> {
         var stale = Set<String>()
         for (identifier, match) in duplicateMatches ?? [:] {
+            if
+                let selection,
+                !selection.contains(identifier),
+                !selection.contains(match.survivorID)
+            { continue }
             if
                 idsMarked.contains(match.survivorID) ||
                 !match.isCurrent(identifier, getVersionAction: getVersionAction)
@@ -296,9 +469,11 @@ nonisolated struct SwipeSession: Codable {
     }
 
     mutating func clearStaleCopies(_ identifiers: Set<String>) {
+        actions?.removeAll { $0.involves(identifiers) }
         for identifier in identifiers where duplicateMatches?[identifier] != nil {
             duplicateMatches?[identifier] = nil
             idsMarked.remove(identifier)
+            idsSessionMarked.remove(identifier)
         }
         pruneHistory()
         rebuildOrder()
@@ -314,13 +489,23 @@ nonisolated struct SwipeSession: Codable {
         idsReviewed?.removeAll { !kept.contains($0) && !marked.contains($0) }
     }
 
+    private mutating func restoreQuick(_ identifier: String, at index: Int?) {
+        guard
+            let index,
+            var batch = quick
+        else { return }
+
+        batch.ids.removeAll { $0 == identifier }
+        batch.ids.insert(identifier, at: min(index, batch.ids.count))
+        quick = batch
+    }
+
     private mutating func rebuildOrder() {
-        let order = (batch?.ids ?? idsDefault).filter { available.contains($0) && (!excluded.contains($0) || idsKept.contains($0)) }
+        let order = (batch?.ids ?? idsDefault).filter { postponed?[$0] == nil && available.contains($0) && (!excluded.contains($0) || idsKept.contains($0)) }
         membership = Set(order)
         let deferred = (idsDeferred ?? []).filter { membership.contains($0) }
         let later = Set(deferred)
         ids = order.filter { !later.contains($0) } + deferred
-        history.removeAll { !membership.contains($0) || excluded.contains($0) }
         countKept = idsKept.intersection(membership).count
         countMarked = idsMarked.intersection(membership).count
         indexCurrent = 0
@@ -329,6 +514,9 @@ nonisolated struct SwipeSession: Codable {
 
     private mutating func applyDecision(_ decision: Decision, to selection: Set<String>) {
         let valid = decision == .trash ? selection.subtracting(excluded) : selection
+        if postponed?.isEmpty == false {
+            for identifier in valid { postponed?[identifier] = nil }
+        }
         let fresh = valid.subtracting(idsMarked).subtracting(idsKept)
         if !fresh.isEmpty {
             idsReviewed?.append(contentsOf: fresh.sorted())
@@ -345,8 +533,10 @@ nonisolated struct SwipeSession: Codable {
         case .trash:
             idsKept.subtract(valid)
             idsMarked.formUnion(valid)
+            idsSessionMarked.formUnion(valid)
         case .keep:
             idsMarked.subtract(valid)
+            idsSessionMarked.subtract(valid)
             for identifier in valid { duplicateMatches?[identifier] = nil }
             idsKept.formUnion(valid)
         }

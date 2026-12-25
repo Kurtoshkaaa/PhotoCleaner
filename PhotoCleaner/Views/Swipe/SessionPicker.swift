@@ -13,6 +13,8 @@ struct SessionPicker: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var sizeText
     @AppStorage("swipeReversed") private var isReversed = false
+    @AppStorage("swipeUp") private var up = SwipeShortcut.favorite
+    @AppStorage("swipeDown") private var down = SwipeShortcut.tomorrow
     @AppStorage("quickCleanCount") private var countQuick = 20
     @State private var modeRequested: SwipeMode?
     @State private var messageUnavailable: LocalizedStringKey = ""
@@ -47,7 +49,9 @@ struct SessionPicker: View {
                 } footer: {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(isReversed ? "Swipe left to keep and right for trash." : "Swipe left for trash and right to keep.")
-                        Text("Swipe up to favorite and keep. Swipe down to move a photo to the end. Hold or double-tap to zoom.")
+                        Label(LocalizedStringKey(up.rawValue), systemImage: "arrow.up")
+                        Label(LocalizedStringKey(down.rawValue), systemImage: "arrow.down")
+                        Text("Hold or double-tap to zoom.")
                     }
                 }
 
@@ -189,7 +193,7 @@ struct SessionPicker: View {
         else { return }
 
         let items = identifiers.compactMap(library.getItem).filter {
-            !library.isProtected($0) && !library.session.isReviewed($0.id)
+            !library.isProtected($0) && !library.session.isReviewed($0.id) && library.session.later[$0.id] == nil
         }
         guard
             !items.isEmpty
@@ -228,6 +232,8 @@ struct SessionPicker: View {
             if Task.isCancelled { return [] }
             guard
                 !session.isReviewed(item.id),
+                session.later[item.id] == nil,
+                !catalog.idsProtected.contains(item.id),
                 !isProtectingFavorites || !item.isFavorite
             else { continue }
 

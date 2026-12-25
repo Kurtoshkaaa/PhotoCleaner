@@ -12,6 +12,7 @@ struct ActivityView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.cleanerTheme) private var theme
     @AppStorage("dailyReviewGoal") private var dailyGoal = 20
+    @State private var isRecapPresented = false
     @State private var month = Date.now
 
     private let calendar = Calendar.current
@@ -27,11 +28,14 @@ struct ActivityView: View {
                     let lastWeek = (0..<7).reduce(0) {
                         $0 + progress.count(on: calendar.date(byAdding: .day, value: -$1, to: .now) ?? .now)
                     }
+                    Milestones(progress: progress)
                     Text("\(lastWeek) reviewed in 7 days")
                         .font(.title2.bold())
                     Label("\(progress.streak) day streak", systemImage: "flame.fill")
                         .foregroundStyle(.orange)
                     CalendarGrid
+                    Button("Monthly recap", systemImage: "rectangle.portrait.on.rectangle.portrait") { isRecapPresented = true }
+                        .buttonStyle(PhotoActionStyle())
                     Text("Achievements").font(.title2.bold())
                     achievement("First steps", goal: 1, count: progress.total)
                     achievement("Daily goal", goal: dailyGoal, count: progress.today)
@@ -43,6 +47,7 @@ struct ActivityView: View {
             }
             .background { PhotoCleanerBackground() }
             .navigationTitle("Activity")
+            .sheet(isPresented: $isRecapPresented) { MonthlyRecap(month: month, progress: progress) }
             .toolbar { Button("Done") { dismiss() } }
         }
     }

@@ -287,7 +287,7 @@ struct ComparisonView: View {
     private func getCopies(in source: [MediaSection]) -> [PhotoItem] {
         DuplicateSelection.extraCopies(
             in: source, keeping: library.session.idsKept.union(selections.values.joined()),
-            marked: library.session.idsMarked.union(library.catalog.idsImportant), protectFavorites: library.isProtectingFavorites
+            marked: library.session.idsMarked.union(library.catalog.idsImportant).union(library.catalog.idsProtected), protectFavorites: library.isProtectingFavorites
         )
     }
 

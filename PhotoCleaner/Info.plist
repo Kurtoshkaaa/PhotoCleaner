@@ -2,6 +2,17 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>photocleaner-kurto</string>
+			</array>
+		</dict>
+	</array>
 	<key>UILaunchStoryboardName</key>
 	<string>Launch Screen</string>
 	<key>NSAppTransportSecurity</key>
@@ -13,6 +24,12 @@
 	</dict>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Unlock PhotoCleaner to view your private photos.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>Save the number you chose from a photo as a new contact.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Save a copy of your chosen photo or video to Photos.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>PhotoCleaner needs access to your photo library so you can review photos and delete the ones you mark.</string>
 	<key>NSUserTrackingUsageDescription</key>

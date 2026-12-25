@@ -29,6 +29,7 @@ final class BatchCompression: ObservableObject {
     @Published private(set) var isRemoving = false
     @Published var messageError: String?
 
+    private let activity = CleaningActivity()
     private var task: Task<Void, Never>?
     private var secondsElapsed = 0.0
 
@@ -73,11 +74,13 @@ final class BatchCompression: ObservableObject {
             results.count < items.count
         else { return }
 
+        activity.start(total: items.count, isCompression: true, processed: results.count)
         isRunning = true
         isPaused = false
         let recipe = CompressionRecipe(preset: preset)
         task = Task {
             defer {
+                activity.finish(isPaused: isPaused && results.count < items.count)
                 isRunning = false
                 isStopping = false
                 isPaused = false
@@ -109,6 +112,7 @@ final class BatchCompression: ObservableObject {
                 fraction = 0
                 secondsElapsed += max(0, Date.now.timeIntervalSince(start))
                 secondsLeft = Int(ceil(secondsElapsed / Double(results.count) * Double(items.count - results.count)))
+                activity.update(processed: results.count, fraction: progress, bytes: savings, seconds: secondsLeft)
             }
         }
     }
@@ -130,6 +134,7 @@ final class BatchCompression: ObservableObject {
             !isRemoving,
             !isRunning,
             !library.isDeleting,
+            !library.isProtected(result.item),
             !idsRemoved.contains(result.id),
             library.session.idsMarked.isDisjoint(with: [result.id, receipt.identifier])
         else { return }
@@ -154,6 +159,7 @@ final class BatchCompression: ObservableObject {
             items[results.count].id == id
         {
             fraction = min(1, max(0, value))
+            activity.update(processed: results.count, fraction: progress, bytes: savings, seconds: secondsLeft)
         }
     }
 }

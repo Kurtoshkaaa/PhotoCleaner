@@ -25,6 +25,8 @@ struct SettingsReviewPreferences: View {
                            detail: isSwipeReversed ? "Left to keep, right for trash." : "Right to keep, left for trash.",
                            isOn: $isSwipeReversed)
             SettingsDivider()
+            SwipeControls()
+            SettingsDivider()
             Menu {
                 Picker("Haptics", selection: $haptic) {
                     ForEach(choicesHaptic, id: \.self) { option in
@@ -52,6 +54,14 @@ struct SettingsReviewPreferences: View {
         }
 
         SettingsGlassGroup(title: "Privacy") {
+            PrivacyControls()
+            SettingsDivider()
+            NavigationLink {
+                TextSearchSettings()
+            } label: {
+                SettingsRow(symbol: "text.viewfinder", color: .mint, title: "Search inside photos")
+            }
+            SettingsDivider()
             SettingsToggle(symbol: "chart.bar.fill", color: .teal, title: "Local usage stats",
                            detail: "Count onboarding and subscription events only on this device. Turn off to erase.",
                            isOn: $isMetricsEnabled)

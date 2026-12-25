@@ -125,7 +125,6 @@ struct ProgressWidgetView: View {
     }
 }
 
-@main
 struct CleanerWidget: Widget {
 
     /*
@@ -135,6 +134,7 @@ struct CleanerWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "QuickCleanProgress", provider: ProgressProvider()) { entry in
             ProgressWidgetView(entry: entry)
+                .widgetURL(URL(string: "photocleaner-kurto://quick"))
         }
         .configurationDisplayName("Quick Clean")
         .description("See how many items you’ve reviewed today.")

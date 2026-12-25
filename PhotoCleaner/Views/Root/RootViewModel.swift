@@ -8,10 +8,11 @@ final class RootViewModel: ObservableObject {
      */
 
     enum Section {
-        case home, library, swipe, review
+        case home, library, swipe, search, review
     }
 
     @Published var sectionSelected: Section = .home
+    @Published var destination = ""
     @Published var isSettingsPresented = false
 
     /*

@@ -10,8 +10,11 @@ nonisolated struct ReviewActivity: Codable {
     private var dateCurrent = ""
     private var reviewedToday = Set<String>()
 
+    var bestDay: Int { counts.values.max() ?? 0 }
+    var level: Int { 1 + total / 100 }
     var total: Int { counts.values.reduce(0, +) }
     var today: Int { count(on: .now) }
+    var todayKey: String { Self.makeKey(.now) }
 
     var streak: Int {
         let calendar = Calendar.current
@@ -53,9 +56,50 @@ nonisolated struct ReviewActivity: Codable {
         counts[dateCurrent] = reviewedToday.count
     }
 
+    // The same item can be reviewed more than once today after starting over.
+    // An undo may also occur after midnight, when reviewedToday has rolled over.
+    func getNewDay(for identifier: String, now: Date = .now) -> String? {
+        let key = Self.makeKey(now)
+        return key == dateCurrent && reviewedToday.contains(identifier) ? nil : key
+    }
+
+    func getNewReviews(_ ids: Set<String>, now: Date = .now) -> (day: String, ids: Set<String>) {
+        let key = Self.makeKey(now)
+        return (key, key == dateCurrent ? ids.subtracting(reviewedToday) : ids)
+    }
+
+    mutating func undo(_ ids: Set<String>, day: String?) {
+        guard
+            let day,
+            !ids.isEmpty
+        else { return }
+
+        if dateCurrent == day {
+            reviewedToday.subtract(ids)
+            counts[day] = reviewedToday.count
+        } else {
+            counts[day] = max(0, counts[day, default: 0] - ids.count)
+        }
+    }
+
     /*
      MARK: - Helpers
      */
+
+    func reviewed(in interval: DateInterval) -> Int {
+        var date = interval.start
+        var total = 0
+        while date < interval.end {
+            total += count(on: date)
+            guard
+                let next = Calendar.current.date(byAdding: .day, value: 1, to: date),
+                next > date
+            else { break }
+
+            date = next
+        }
+        return total
+    }
 
     func count(on date: Date) -> Int {
         counts[Self.makeKey(date)] ?? 0

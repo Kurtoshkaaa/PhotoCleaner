@@ -16,7 +16,10 @@ struct PhotoPreview: View {
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @EnvironmentObject private var library: PhotosLibraryViewModel
     @State private var isReady = false
+    @State private var isSavingStill = false
     @State private var isShowingDetails = false
+    @State private var isReadingText = false
+    @State private var shouldReviewText = false
     @State private var zoom: CGFloat = 1
     @State private var offset = CGSize.zero
     @GestureState private var magnification: CGFloat = 1
@@ -50,7 +53,7 @@ struct PhotoPreview: View {
              */
 
             if photo.isVideo {
-                VideoPreview(photo: photo, isReady: $isReady)
+                VideoPreview(photo: photo, isReady: $isReady, canEdit: !isInspecting)
             } else {
                 ZoomableImage
             }
@@ -59,6 +62,17 @@ struct PhotoPreview: View {
              */
 
             if !isInspecting {
+                if photo.isLive {
+                    Button("Save still", systemImage: "livephoto") { isSavingStill = true }.photoControlStyle()
+                } else if !photo.isVideo {
+                    Button(photo.isScreenshot ? "Screenshot assistant" : "Text & codes", systemImage: "text.viewfinder") {
+                        isReadingText = true
+                    }
+                    .accessibilityIdentifier("photo-assistant")
+                    .photoControlStyle()
+                    .controlSize(.large)
+                    .disabled(!isReady)
+                }
                 PhotoDecisionBar {
                     if library.isProtected(photo) {
                         Label("Protected", systemImage: "heart.fill").font(.subheadline)
@@ -83,6 +97,10 @@ struct PhotoPreview: View {
             if !photos.contains(where: { $0.id == photo.id }) {
                 dismiss()
             }
+        }
+        .sheet(isPresented: $isSavingStill) { LiveStillView(item: photo) }
+        .sheet(isPresented: $isReadingText, onDismiss: finishAssistant) {
+            ScreenshotAssistant(item: photo) { shouldReviewText = true }
         }
         .sheet(isPresented: $isShowingDetails) { PhotoDetails(photo: library.getItem(photo.id) ?? photo) }
     }
@@ -137,6 +155,19 @@ struct PhotoPreview: View {
     /*
      MARK: - Actions
      */
+
+    private func finishAssistant() {
+        defer { shouldReviewText = false }
+        guard
+            shouldReviewText,
+            let current = library.getItem(photo.id),
+            current.asset.modificationDate == photo.asset.modificationDate,
+            !library.isProtected(current),
+            !library.session.idsMarked.contains(photo.id)
+        else { return }
+
+        review(.trash)
+    }
 
     private func review(_ decision: SwipeSession.Decision) {
         if isSwipe {

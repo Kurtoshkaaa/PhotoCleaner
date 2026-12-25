@@ -15,11 +15,20 @@ struct ReviewView: View {
     @State private var result: CleanupResult?
     @State private var isSessionOnly = false
     @State private var isBySize = false
-    @State private var idsPending = Set<String>()
+    @State private var safety: ReviewSafety?
+    @State private var pending: ReviewSafety?
+    @State private var isInspecting = false
 
-    private var hasImportantFiles: Bool {
-        !library.session.idsMarked.isDisjoint(with: library.catalog.idsImportant)
-            || library.session.idsMarked.contains { library.getItem($0)?.isFavorite == true }
+    private var request: ReviewSafety.Request {
+        .init(revision: library.reviewRevision, isSessionOnly: isSessionOnly)
+    }
+
+    private var idsSelected: Set<String> {
+        isSessionOnly ? library.idsSessionMarked : library.session.idsMarked
+    }
+
+    private var current: ReviewSafety? {
+        safety?.request == request ? safety : nil
     }
 
     private var countMarked: Int {
@@ -62,13 +71,27 @@ struct ReviewView: View {
                 } else {
                     PhotoGrid(photos: items, sections: sections, isReview: true, idsSelected: .constant([]))
                 }
-                if isSessionOnly {
-                    Button("Show all before deleting") { isSessionOnly = false }
-                        .buttonStyle(PhotoActionStyle())
-                } else {
-                    DeleteBar
-                }
+                if !items.isEmpty { DeleteBar }
             }
+        }
+        .task(id: request) {
+            let ids = idsSelected
+            guard
+                !ids.isEmpty
+            else {
+                safety = nil
+                return
+            }
+
+            let check = await ReviewSafety.check(request, ids: ids, catalog: library.catalog, scan: library.scan)
+            if !Task.isCancelled { safety = check }
+        }
+        .onChange(of: request) {
+            isInspecting = false
+            isConfirmationPresented = false
+        }
+        .sheet(isPresented: $isInspecting) {
+            if let current { ReviewSafetyView(safety: current) }
         }
         .onDisappear { result = nil }
         .sensoryFeedback(.success, trigger: result?.count) { _, count in count != nil }
@@ -106,15 +129,31 @@ struct ReviewView: View {
         Button(isSessionOnly ? "Keep session" : "Keep all", action: keepAll)
             .photoControlStyle()
             .controlSize(.large)
+            .disabled(idsSelected.isEmpty)
     }
 
     @ViewBuilder
     private var DeleteBar: some View {
         VStack(spacing: 14) {
-            if hasImportantFiles {
-                Label("Check important items before deleting.", systemImage: "exclamationmark.shield.fill")
+            if current == nil {
+                ProgressView("Checking your selection…").font(.footnote)
+            } else if
+                let current,
+                !current.groups.isEmpty
+            {
+                Button { isInspecting = true } label: {
+                    HStack {
+                        Label("Check important items · \(current.idsImportant.count)", systemImage: "exclamationmark.shield.fill")
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                    }
                     .font(.subheadline.bold())
-                    .multilineTextAlignment(.center)
+                    .multilineTextAlignment(.leading)
+                    .padding(14)
+                    .photoGlass(in: .rect(cornerRadius: 18), isInteractive: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("review-warnings")
             } else if !sizeText.isAccessibilitySize {
                 Text("Tap an item to preview it or \(Image(systemName: "arrow.uturn.backward")) to keep it.")
                     .font(.subheadline)
@@ -127,11 +166,13 @@ struct ReviewView: View {
                     ProgressView()
                         .tint(.white)
                 } else {
-                    Label("Delete ^[\(countMarked) item](inflect: true)", systemImage: "trash.fill")
+                    Label("Delete ^[\(idsSelected.count) item](inflect: true)", systemImage: "trash.fill")
                         .labelStyle(PhotoDecisionLabelStyle())
                 }
             }
             .buttonStyle(PhotoActionStyle(isDestructive: true))
+            .disabled(current == nil || library.isDeleting)
+            .accessibilityIdentifier("review-delete")
             .confirmationDialog(
                 "Delete from your library?",
                 isPresented: $isConfirmationPresented,
@@ -140,8 +181,10 @@ struct ReviewView: View {
                 Button("Delete", role: .destructive, action: deletePhotos)
                 Button("Cancel", role: .cancel) {}
             } message: {
-                if hasImportantFiles {
-                    Text("Your selection includes favorites or possible documents, tickets, receipts or QR codes. Check that you no longer need them.")
+                if pending?.request.isSessionOnly == true {
+                    Text("Only items from this session will be deleted. Other items will stay in Review.")
+                } else if pending?.groups.isEmpty == false {
+                    Text("Your selection includes potentially important items. Make sure you have checked them.")
                 } else {
                     Text("You can recover deleted photos in the Photos app.")
                 }
@@ -178,13 +221,18 @@ struct ReviewView: View {
      */
 
     private func keepAll() {
-        library.review(isSessionOnly ? library.idsSessionMarked : library.session.idsMarked, decision: .keep)
+        library.review(idsSelected, decision: .keep)
         isSessionOnly = false
     }
 
     private func requestDeletion() {
-        idsPending = library.session.idsMarked
-        if shouldConfirmDelete || hasImportantFiles {
+        guard
+            let current,
+            current.ids == idsSelected
+        else { return }
+
+        pending = current
+        if shouldConfirmDelete || !current.groups.isEmpty || isSessionOnly {
             isConfirmationPresented = true
         } else {
             deletePhotos()
@@ -192,8 +240,16 @@ struct ReviewView: View {
     }
 
     private func deletePhotos() {
+        guard
+            let pending,
+            pending.request == request
+        else { return }
+
         Task {
-            result = await library.deleteMarkedPhotos(ids: idsPending)
+            result = await library.deleteMarkedPhotos(
+                ids: pending.ids, isSessionOnly: pending.request.isSessionOnly, revision: pending.request.revision
+            )
+            if result != nil { isSessionOnly = false }
         }
     }
 }

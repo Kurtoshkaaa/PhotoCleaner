@@ -216,6 +216,7 @@ struct CompressionEditor: View {
 
         if
             receipt.isVerified,
+            !library.isProtected(item),
             markedIdentifiers(receipt).isEmpty
         {
             Button("Delete original", role: .destructive) { isConfirmingDeletion = true }
@@ -229,7 +230,8 @@ struct CompressionEditor: View {
                         Task {
                             guard
                                 markedIdentifiers(receipt).isEmpty,
-                                !library.isDeleting
+                                !library.isDeleting,
+                                !library.isProtected(item)
                             else { return }
 
                             if await job.removeOriginal(item) {

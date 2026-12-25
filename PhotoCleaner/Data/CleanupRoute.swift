@@ -17,7 +17,7 @@ nonisolated struct CleanupRoute {
     @concurrent
     static func prepare(plan: SmartCleanPlan, catalog: MediaCatalog, session: SwipeSession, shouldProtect: Bool) async -> Self {
         let suggestions = plan.suggestions.flatMap(\.items)
-        var reserved = catalog.idsImportant
+        var reserved = catalog.idsImportant.union(catalog.idsProtected).union(session.later.keys)
         for kind in [CollectionKind.duplicates, .similar] {
             for group in catalog.groups[kind, default: []] {
                 reserved.formUnion(group.items.map(\.id))

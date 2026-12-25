@@ -26,15 +26,19 @@ nonisolated struct ScanResult: Codable {
     var sizes: [String: Int64] = [:]
     var versions: [String: Date] = [:]
     var unavailable = 0
+    static let analysisVersionCurrent = 3
+    private var analysisVersion: Int?
     var isPartial = false
 
     // Optional on disk so previous CollectionScan.json snapshots remain readable.
     private var reasons: [String: String]?
     private var unavailableIDs: Set<String>?
+    private(set) var idsLastCopies: Set<String>?
+    private(set) var idsLastSeries: Set<String>?
     var recommendations: [String: String] { reasons ?? [:] }
 
     var idsImportant: Set<String> {
-        Set(["Documents", "Receipts", "QR codes", "Tickets"].flatMap { categories?[$0] ?? [] })
+        Set(["Documents", "Receipts", "QR codes", "Tickets", "Banking", "Bookings"].flatMap { categories?[$0] ?? [] })
     }
 
     /*
@@ -45,6 +49,7 @@ nonisolated struct ScanResult: Codable {
 
     init(items: [PhotoItem], records: [String: MediaScanRecord], isPartial: Bool) {
         self.isPartial = isPartial
+        analysisVersion = Self.analysisVersionCurrent
         unavailableIDs = []
         categories = [:]
         var copies: [String: [String]] = [:]
@@ -113,7 +118,11 @@ nonisolated struct ScanResult: Codable {
 
     // Edits can change the match or the best shot. Only retain unchanged, accessible members.
     func refreshed(for items: [PhotoItem]) -> Self? {
-        if isCurrent(for: items) { return self }
+        if isCurrent(for: items) {
+            var result = self
+            result.isPartial = isPartial || analysisVersion != Self.analysisVersionCurrent
+            return result
+        }
         let unchanged = Set(items.compactMap { item -> String? in
             versions[item.id] == (item.asset.modificationDate ?? .distantPast) ? item.id : nil
         })
@@ -122,9 +131,14 @@ nonisolated struct ScanResult: Codable {
         else { return nil }
 
         var result = self
-        result.isPartial = isPartial || unchanged.count != items.count
-        result.duplicates = duplicates.map { $0.filter(unchanged.contains) }.filter { $0.count > 1 }
-        result.similar = similar.map { $0.filter(unchanged.contains) }.filter { $0.count > 1 }
+        result.isPartial = isPartial || analysisVersion != Self.analysisVersionCurrent || unchanged.count != items.count
+        let copies = duplicates.map { $0.filter(unchanged.contains) }
+        let series = similar.map { $0.filter(unchanged.contains) }
+        // Keep the last accessible member visible to Review even after the group disappears.
+        result.idsLastCopies = (idsLastCopies ?? []).intersection(unchanged).union(copies.filter { $0.count == 1 }.compactMap(\.first))
+        result.idsLastSeries = (idsLastSeries ?? []).intersection(unchanged).union(series.filter { $0.count == 1 }.compactMap(\.first))
+        result.duplicates = copies.filter { $0.count > 1 }
+        result.similar = series.filter { $0.count > 1 }
         // A comparison explanation needs the same reference shots.
         let comparable = Set(similar.filter { $0.allSatisfy(unchanged.contains) }.compactMap(\.first))
         result.reasons = reasons?.filter { comparable.contains($0.key) }

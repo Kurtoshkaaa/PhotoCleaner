@@ -12,6 +12,9 @@ struct PhotoPage<Content: View>: View {
     var glow: Color?
     @ViewBuilder let content: Content
 
+    @Environment(\.isPhotoGlassEnabled) private var isGlassEnabled
+    @Environment(\.accessibilityReduceTransparency) private var isReduced
+    @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @EnvironmentObject private var navigation: RootViewModel
     @EnvironmentObject private var library: PhotosLibraryViewModel
     @Environment(\.openURL) private var openURL
@@ -34,7 +37,7 @@ struct PhotoPage<Content: View>: View {
              */
 
             if library.isLoading {
-                ProgressView("Loading photos…")
+                LibrarySkeleton()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if library.status == .denied || library.status == .restricted {
                 ContentUnavailableView {
@@ -48,12 +51,39 @@ struct PhotoPage<Content: View>: View {
             } else {
                 content
             }
+
+            /*
+             */
+
+            if
+                isHeaderVisible,
+                !isGlassEnabled
+            {
+                SolidDock()
+                    .padding(.bottom, 4)
+            }
         }
+        .toolbarVisibility(isHeaderVisible && isGlassEnabled ? .automatic : .hidden, for: .tabBar)
         .padding(.horizontal, 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background {
             PhotoCleanerBackground()
             if let glow {
+                if
+                    !isReduced,
+                    let image = library.photosVisible.first
+                {
+                    PhotoImage(photo: image, style: .thumbnail)
+                        .id(image.id)
+                        .blur(radius: 52, opaque: true)
+                        .opacity(0.14)
+                        .clipped()
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .transition(.opacity)
+                        .animation(isMotionReduced ? nil : .easeOut(duration: 0.32), value: image.id)
+                }
                 EllipticalGradient(colors: [glow, .clear], center: .center, endRadiusFraction: 0.85)
                     .ignoresSafeArea()
                     .accessibilityHidden(true)

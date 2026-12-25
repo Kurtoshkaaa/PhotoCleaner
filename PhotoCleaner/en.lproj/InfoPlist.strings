@@ -1,2 +1,5 @@
 "NSPhotoLibraryUsageDescription" = "Allow PhotoCleaner to review your photos and videos, save compressed copies and delete items you select.";
 "NSUserTrackingUsageDescription" = "This identifier will be used to track your actions within the app to deliver a personalized experience and track effectiveness of online marketing campaigns across traffic sources (without revealing personal information).";
+"NSFaceIDUsageDescription" = "Unlock PhotoCleaner to view your private photos.";
+"NSContactsUsageDescription" = "Save the number you chose from a photo as a new contact.";
+"NSPhotoLibraryAddUsageDescription" = "Save a copy of your chosen photo or video to Photos.";

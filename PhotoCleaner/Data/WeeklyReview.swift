@@ -35,6 +35,8 @@ nonisolated struct WeeklyReview {
             if copies.contains(item.id) { report.copies += 1 }
             if
                 !session.isReviewed(item.id),
+                !catalog.idsProtected.contains(item.id),
+                session.later[item.id] == nil,
                 !shouldProtect || !item.isFavorite
             {
                 report.items.append(item)

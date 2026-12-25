@@ -79,7 +79,7 @@ final class SubscriptionUITests: XCTestCase {
         let tabs = app.tabBars.firstMatch
         XCTAssertTrue(tabs.waitForExistence(timeout: 8))
 
-        for title in ["Library", "Swipe", "Review", "Home"] {
+        for title in ["Library", "Swipe", "Search", "Review", "Home"] {
             let tab = tabs.buttons[title].firstMatch
             XCTAssertTrue(tab.waitForExistence(timeout: 5), "Missing tab \(title)")
             tab.tap()
@@ -87,6 +87,61 @@ final class SubscriptionUITests: XCTestCase {
             XCTAssertFalse(close.exists)
         }
         XCTAssertTrue(session.allTransactions().isEmpty)
+    }
+
+    func testTemporaryAccessParsesSearchAndPreparesRule() throws {
+        app.buttons["subscription-close"].tap()
+        let search = app.tabBars.buttons["Search"].firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+        search.tap()
+        let field = app.textFields["media-query"].firstMatch
+        if
+            !field.waitForExistence(timeout: 5),
+            app.buttons["Open Settings"].firstMatch.exists
+        {
+            throw XCTSkip("This scenario requires Photos permission on the simulator.")
+        }
+
+        field.tap()
+        field.typeText("Videos over 1 GB")
+        let criteria = app.buttons["search-criteria"].firstMatch
+        XCTAssertTrue(criteria.waitForExistence(timeout: 6))
+        let applied = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label CONTAINS 'All videos' AND label CONTAINS 'GB'"),
+            object: criteria
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [applied], timeout: 6), .completed)
+        app.buttons["search-rules"].firstMatch.tap()
+        app.buttons["Save filters"].firstMatch.tap()
+        let save = app.buttons["save-rule"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 6))
+        XCTAssertTrue(save.isEnabled)
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(criteria.waitForExistence(timeout: 5))
+        XCTAssertTrue(session.allTransactions().isEmpty)
+    }
+
+    func testSolidNavigationLeavesSwipeControlsAccessible() throws {
+        app.terminate()
+        app.launchArguments += ["-photoCleanerGlassEnabled", "NO"]
+        app.launch()
+        completeOnboardingIfNeeded()
+        app.buttons["subscription-close"].tap()
+
+        let swipe = app.buttons["Swipe"].firstMatch
+        XCTAssertTrue(swipe.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.tabBars.buttons["Home"].firstMatch.exists)
+        swipe.tap()
+        XCTAssertTrue(swipe.wait(for: \.isSelected, toEqual: true, timeout: 5))
+
+        // The decision bar is available when this simulator has granted access to photos.
+        let undo = app.buttons["Undo last swipe"].firstMatch
+        if undo.waitForExistence(timeout: 2) {
+            XCTAssertLessThan(undo.frame.maxY, swipe.frame.minY)
+        }
+        let home = app.buttons["Home"].firstMatch
+        home.tap()
+        XCTAssertTrue(home.wait(for: \.isSelected, toEqual: true, timeout: 5))
     }
 
     func testReplayTourKeepsTemporaryAccess() throws {
@@ -98,7 +153,11 @@ final class SubscriptionUITests: XCTestCase {
         XCTAssertTrue(tour.waitForExistence(timeout: 5))
         tour.tap()
 
+        let space = app.buttons["onboarding-goal-space"].firstMatch
+        XCTAssertTrue(space.waitForExistence(timeout: 4))
+        space.tap()
         advanceTour(step: 1)
+        advanceTour(step: 2)
         let keep = app.buttons["practice-keep"]
         XCTAssertTrue(keep.waitForExistence(timeout: 4))
         keep.tap()
@@ -106,24 +165,53 @@ final class SubscriptionUITests: XCTestCase {
         XCTAssertTrue(undo.isEnabled)
         undo.tap()
         XCTAssertFalse(undo.isEnabled)
-        advanceTour(step: 2)
+        advanceTour(step: 3)
 
         let example = app.segmentedControls["compression-example"].firstMatch
         XCTAssertTrue(example.waitForExistence(timeout: 4))
         let photo = example.buttons.element(boundBy: 0)
         photo.tap()
         XCTAssertTrue(photo.isSelected)
-        advanceTour(step: 3)
+        advanceTour(step: 4)
         let back = app.buttons["onboarding-back"]
         XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 4))
         back.tap()
         XCTAssertTrue(photo.waitForExistence(timeout: 4))
         XCTAssertTrue(photo.isSelected)
-        advanceTour(step: 3)
         advanceTour(step: 4)
+        advanceTour(step: 5)
 
         XCTAssertTrue(tour.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["subscription-close"].exists)
+        XCTAssertTrue(session.allTransactions().isEmpty)
+    }
+
+    func testReplayTourReordersDemosByGoal() throws {
+        app.buttons["subscription-close"].tap()
+        let settings = app.buttons["Settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 8))
+        settings.tap()
+        let tour = app.buttons["settings-tour"].firstMatch
+        XCTAssertTrue(tour.waitForExistence(timeout: 5))
+        tour.tap()
+
+        let similar = app.buttons["onboarding-goal-similar"].firstMatch
+        XCTAssertTrue(similar.waitForExistence(timeout: 5))
+        similar.tap()
+        advanceTour(step: 1)
+        let photo = app.buttons["battle-demo-2"].firstMatch
+        XCTAssertTrue(photo.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        photo.tap()
+        XCTAssertTrue(photo.wait(for: \.isSelected, toEqual: true, timeout: 4))
+
+        let back = app.buttons["onboarding-back"]
+        XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        back.tap()
+        let videos = app.buttons["onboarding-goal-videos"].firstMatch
+        XCTAssertTrue(videos.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        videos.tap()
+        advanceTour(step: 1)
+        XCTAssertTrue(app.segmentedControls["compression-example"].firstMatch.waitForExistence(timeout: 4))
         XCTAssertTrue(session.allTransactions().isEmpty)
     }
 
@@ -238,7 +326,7 @@ final class SubscriptionUITests: XCTestCase {
             let tracking = system.buttons["kTCCServiceUserTracking-deny-button"].firstMatch
             if tracking.exists { tracking.tap() }
             if app.buttons["onboarding-next-1"].waitForExistence(timeout: 3) {
-                for step in 1...4 {
+                for step in 1...5 {
                     advanceTour(step: step)
                 }
                 let decline = system.buttons["kTCCServicePhotos-deny-button"].firstMatch

@@ -13,6 +13,7 @@ struct SubscriptionView: View {
     @Environment(\.cleanerTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @Environment(\.dynamicTypeSize) private var sizeText
+    @AppStorage(CleanupFocus.key) private var focus: CleanupFocus = .space
     @State private var suggestions: SmartCleanPlan?
     @Environment(\.scenePhase) private var scenePhase
     @State private var message: String?
@@ -65,7 +66,8 @@ struct SubscriptionView: View {
             let snapshot = await MediaLibrarySnapshot.fetch(includeAlbums: false)
             let session = await SwipeSessionStore().load()
             let plan = await SmartCleanPlan.prepare(
-                catalog: snapshot.catalog, keeping: session?.idsKept ?? [], marked: session?.idsMarked ?? [],
+                catalog: snapshot.catalog, keeping: (session?.idsKept ?? []).union((session?.later ?? [:]).keys),
+                marked: session?.idsMarked ?? [],
                 protectFavorites: UserDefaults.standard.object(forKey: "protectFavorites") as? Bool ?? true
             )
             guard
@@ -154,13 +156,16 @@ struct SubscriptionView: View {
                     Label(suggestions.volume.bytes > 0 ? "\(suggestions.volume.title) to review" : "^[\(suggestions.count) item](inflect: true) to review",
                           systemImage: "sparkles")
                         .font(.headline.bold())
-                    ForEach(suggestions.suggestions.prefix(2)) { suggestion in
+                    if let benefit = focus.benefits.first {
+                        Label(LocalizedStringKey(benefit.rawValue), systemImage: benefit.symbol)
+                    }
+                    ForEach(suggestions.suggestions.prefix(1)) { suggestion in
                         Label("\(suggestion.kind.title) · \(suggestion.items.count)", systemImage: suggestion.kind.symbol)
                     }
                 } else {
-                    Label("Find duplicates and similar shots", systemImage: "square.on.square")
-                    Label("Sort photos with unlimited swipes", systemImage: "rectangle.stack.fill")
-                    Label("Compress photos and videos", systemImage: "arrow.down.right.and.arrow.up.left")
+                    ForEach(focus.benefits, id: \.rawValue) { benefit in
+                        Label(LocalizedStringKey(benefit.rawValue), systemImage: benefit.symbol)
+                    }
                 }
             }
             .labelStyle(SubscriptionBenefitStyle())

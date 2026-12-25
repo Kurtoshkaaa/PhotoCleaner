@@ -19,6 +19,7 @@ struct PhotoGlassPreferences: ViewModifier {
     @AppStorage(CleanerAppearance.key) private var appearance = CleanerAppearance.dark
     @AppStorage("cleanerTheme") private var theme = CleanerTheme.purple
     @AppStorage(Self.key) private var isEnabled = true
+    @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @Environment(\.accessibilityReduceTransparency) private var isTransparencyReduced
 
     /*
@@ -29,6 +30,7 @@ struct PhotoGlassPreferences: ViewModifier {
         content
             .environment(\.isPhotoGlassEnabled, isEnabled && !isTransparencyReduced)
             .environment(\.cleanerTheme, theme)
+            .animation(isTransparencyReduced || isMotionReduced ? nil : .easeInOut(duration: 0.32), value: theme)
             .preferredColorScheme(appearance.scheme)
     }
 }

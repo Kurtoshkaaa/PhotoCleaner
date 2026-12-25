@@ -19,6 +19,8 @@ struct SwipeCard: View {
     let haptic: SwipeHaptic
     @Binding var accent: Color?
     let updateFeedbackAction: (Feedback?) -> Void
+    @State private var frames: [CGImage] = []
+    @State private var scrubFraction: Double?
     let isCurrent: Bool
     let isRevealed: Bool
     let depth: CGFloat
@@ -28,9 +30,13 @@ struct SwipeCard: View {
     let canSkip: Bool
     let previewAction: (Bool) -> Void
     let favoriteAction: () -> Void
-    let skipAction: () -> Void
+    let postponeAction: (Int) -> Void
+    let moveAction: () -> Void
+    @AppStorage("swipeUp") private var up = SwipeShortcut.favorite
+    @AppStorage("swipeDown") private var down = SwipeShortcut.tomorrow
     let swipeAction: (SwipeSession.Decision) -> Void
 
+    @Environment(\.isPhotoGlassEnabled) private var isGlassEnabled
     @Environment(\.dynamicTypeSize) private var sizeText
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @GestureState(resetTransaction: Transaction(animation: .snappy(duration: 0.25)))
@@ -41,15 +47,16 @@ struct SwipeCard: View {
         decision == nil && abs(translation.height) > abs(translation.width)
     }
 
-    private var isFavoriteGesture: Bool { translation.height < 0 }
+    private var shortcut: SwipeShortcut { translation.height < 0 ? up : down }
+    private var canPerformShortcut: Bool { shortcut != .off && (shortcut != .move || canSkip) }
 
     private var title: LocalizedStringKey {
-        if isVertical { return isFavoriteGesture ? "Favorite" : (canSkip ? "Later" : "Last photo") }
+        if isVertical { return shortcut == .move && !canSkip ? "Last photo" : LocalizedStringKey(shortcut.rawValue) }
         return isKeeping ? "Keep" : "Trash"
     }
 
     private var symbol: String {
-        if isVertical { return isFavoriteGesture ? "heart.fill" : "arrow.down.to.line" }
+        if isVertical { return shortcut.symbol }
         return isKeeping ? "checkmark" : "trash.fill"
     }
 
@@ -63,21 +70,22 @@ struct SwipeCard: View {
     }
 
     private var tint: Color {
-        if isVertical { return isFavoriteGesture ? PhotoCleanerStyle.pink : .blue }
+        if isVertical { return shortcut == .favorite ? PhotoCleanerStyle.pink : .blue }
         return isKeeping ? theme.color : PhotoCleanerStyle.coral
     }
 
     private let threshold: CGFloat = 80
 
     private var strength: Double {
-        decision == nil ? min(1, max(abs(translation.width), abs(translation.height)) / threshold) : 1
+        if isVertical && shortcut == .off { return 0 }
+        return decision == nil ? min(1, max(abs(translation.width), abs(translation.height)) / threshold) : 1
     }
 
     private var feedback: Feedback? {
         guard
             isCurrent,
             strength > 0,
-            !isVertical || isFavoriteGesture || canSkip
+            !isVertical || canPerformShortcut
         else { return nil }
 
         return Feedback(decision: isVertical ? nil : (isKeeping ? .keep : .trash), tint: tint, strength: strength)
@@ -95,6 +103,14 @@ struct SwipeCard: View {
             PhotoImage(photo: photo, style: .card, accent: $accent, setReadyAction: setReadyAction)
                 .background(PhotoCleanerStyle.background)
                 .overlay {
+                    if
+                        photo.isVideo,
+                        isCurrent
+                    {
+                        ClipPlayer(item: photo, frames: $frames, scrubFraction: scrubFraction).allowsHitTesting(false)
+                    }
+                }
+                .overlay {
                     if isRevealed {
                         PhotoOverlay
                     }
@@ -111,6 +127,15 @@ struct SwipeCard: View {
                             lineWidth: 3
                         )
                         .opacity(strength)
+                    if !isMotionReduced {
+                        RoundedRectangle(cornerRadius: 30)
+                            .strokeBorder(.radialGradient(colors: [.white, .white.opacity(0)], center: UnitPoint(
+                                x: 0.5 + min(0.5, max(-0.5, translation.width / 180)),
+                                y: 0.5 + min(0.5, max(-0.5, translation.height / 180))),
+                                startRadius: 0, endRadius: width * 0.46), lineWidth: 3)
+                            .opacity(strength)
+                            .allowsHitTesting(false)
+                    }
                 }
                 .contentShape(.rect(cornerRadius: 30))
                 .shadow(color: .black.opacity(0.26), radius: 12, y: 5)
@@ -120,7 +145,7 @@ struct SwipeCard: View {
                 .rotation3DEffect(.degrees(isMotionReduced ? 0 : -2 * depth), axis: (x: 1, y: 0, z: 0))
                 .animation(isMotionReduced ? nil : .easeOut(duration: 0.22), value: isRevealed)
                 .rotationEffect(.degrees(isMotionReduced ? 0 : offset / max(width, 1) * 12))
-                .offset(x: isMotionReduced ? 0 : offset, y: isVertical && !isMotionReduced ? translation.height * 0.44 : 0)
+                .offset(x: isMotionReduced ? 0 : offset, y: isVertical && canPerformShortcut && !isMotionReduced ? translation.height * 0.44 : 0)
                 .onChange(of: feedback) {
                     if isCurrent { updateFeedbackAction(feedback) }
                 }
@@ -129,6 +154,19 @@ struct SwipeCard: View {
                 }
                 .opacity(isMotionReduced && decision != nil ? 0 : 1)
                 .highPriorityGesture(dragGesture(width: width), isEnabled: isCurrent && isReady && decision == nil)
+                .overlay(alignment: .top) {
+                    if
+                        isCurrent,
+                        !frames.isEmpty,
+                        !isFocused,
+                        decision == nil,
+                        translation == .zero
+                    {
+                        VideoFilmstrip(frames: frames) { scrubFraction = $0 }
+                            .padding(.horizontal, 18)
+                            .padding(.top, 18)
+                    }
+                }
                 .allowsHitTesting(isCurrent && decision == nil)
                 .accessibilityHidden(!isCurrent)
         }
@@ -175,7 +213,7 @@ struct SwipeCard: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)
-                .photoGlass(in: .rect(cornerRadius: 20))
+                .photoGlass(in: .rect(cornerRadius: 20), tint: isGlassEnabled ? nil : PhotoCleanerStyle.surface)
                 .allowsHitTesting(false)
                 .opacity(isFocused ? 0 : 1)
                 .accessibilityHidden(isFocused)
@@ -229,10 +267,15 @@ struct SwipeCard: View {
 
                 if !isVerticalDrag {
                     swipeAction(.getChoice(isRight: distance > 0, isReversed: isReversed))
-                } else if distance < 0 {
-                    favoriteAction()
-                } else if canSkip {
-                    skipAction()
+                } else {
+                    switch distance < 0 ? up : down {
+                    case .favorite: favoriteAction()
+                    case .tomorrow: postponeAction(1)
+                    case .week: postponeAction(7)
+                    case .move: if canSkip { moveAction() }
+                    case .zoom: previewAction(true)
+                    case .off: break
+                    }
                 }
             }
     }

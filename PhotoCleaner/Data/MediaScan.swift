@@ -23,7 +23,7 @@ nonisolated enum MediaScan {
         var records = try await cache.begin(identifier, versions: versions)
         var changes = [String: MediaScanRecord]()
         let pending = items.filter {
-            records[$0.id]?.isUnavailable != false || (!$0.isVideo && records[$0.id]?.categories == nil)
+            records[$0.id]?.isUnavailable != false || (!$0.isVideo && (records[$0.id]?.categories == nil || records[$0.id]?.analysisVersion != ScanResult.analysisVersionCurrent))
         }
         let reused = items.count - pending.count
         let total = max(1, items.count)
@@ -187,13 +187,14 @@ nonisolated enum MediaScan {
 
         if
             !item.isVideo,
-            record.sample == nil || record.categories == nil
+            record.sample == nil || record.categories == nil || record.analysisVersion != ScanResult.analysisVersionCurrent
         {
             try Task.checkCancellation()
             if let image = await thumbnail(item, side: 640, manager: manager, options: options) {
                 try Task.checkCancellation()
                 record.sample = autoreleasepool { MediaSample(item: item, image: image) }
-                record.categories = autoreleasepool { PhotoInsights.classify(image) }
+                record.categories = autoreleasepool { PhotoInsights.classify(image, isScreenshot: item.isScreenshot) }
+                record.analysisVersion = ScanResult.analysisVersionCurrent
             }
             try Task.checkCancellation()
             if record.sample == nil || record.categories == nil { record.isUnavailable = true }
@@ -255,7 +256,7 @@ nonisolated enum MediaScan {
     }
 
     // Only explicit opt-in permits downloads. A partial read can never establish a duplicate.
-    private static func measure(_ resource: PHAssetResource, shouldHash: Bool, allowsCloud: Bool = false) async throws -> (bytes: Int64, digest: String) {
+    static func measure(_ resource: PHAssetResource, shouldHash: Bool, allowsCloud: Bool = false) async throws -> (bytes: Int64, digest: String) {
         let manager = PHAssetResourceManager.default()
         let request = Mutex<PHAssetResourceDataRequestID?>(nil)
         let state = Mutex((bytes: Int64(0), hash: SHA256()))

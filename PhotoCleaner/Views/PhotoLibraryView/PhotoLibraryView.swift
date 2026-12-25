@@ -17,6 +17,8 @@ struct PhotosLibraryView: View {
     }
 
     @State private var grouping = Grouping.all
+    @AppStorage("galleryColumns") private var density = 3
+    @State private var jumpTarget: String?
     @State private var isSelecting = false
     @State private var idsSelected = Set<String>()
 
@@ -62,7 +64,7 @@ struct PhotosLibraryView: View {
                 if items.isEmpty {
                     ContentUnavailableView("No videos yet", systemImage: "video")
                 } else {
-                    PhotoGrid(photos: items, sections: sections, isSelecting: isSelecting, idsSelected: $idsSelected)
+                    PhotoGrid(photos: items, sections: sections, isSelecting: isSelecting, isLibrary: true, jumpTarget: $jumpTarget, idsSelected: $idsSelected)
                         .id(grouping)
                 }
                 if isSelecting {
@@ -90,6 +92,18 @@ struct PhotosLibraryView: View {
                         }
                     }
                     .pickerStyle(.inline)
+                    Picker("Columns", selection: $density) {
+                        ForEach(2...5, id: \.self) { value in
+                            Text(value, format: .number).tag(value)
+                        }
+                    }
+                    if !sections.isEmpty {
+                        Menu("Jump to date") {
+                            ForEach(sections) { section in
+                                Button(section.title) { jumpTarget = section.id }
+                            }
+                        }
+                    }
                 } label: {
                     HStack(spacing: 5) {
                         Text(LocalizedStringKey(grouping.rawValue))
@@ -121,7 +135,7 @@ struct PhotosLibraryView: View {
             library.catalog.byID[id].map(library.isProtected) ?? false
         }
         if !protected.isEmpty {
-            Label("Protected favorites will stay in your library.", systemImage: "heart.fill")
+            Label("Protected items will stay in your library.", systemImage: "heart.fill")
                 .font(.footnote)
         }
 

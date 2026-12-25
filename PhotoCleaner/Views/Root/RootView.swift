@@ -8,7 +8,11 @@ struct RootView: View {
 
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @EnvironmentObject private var subscriptions: SubscriptionStore
-    @State private var isFlying = false
+    @AppStorage("swipeHaptic") private var haptic = SwipeHaptic.medium
+    @AppStorage("widgetRoute") private var widgetRoute = ""
+    @AppStorage(AppPrivacy.lockKey) private var isLocked = false
+    @State private var needsUnlock = UserDefaults.standard.bool(forKey: AppPrivacy.lockKey)
+    @State private var flying: PhotoItem?
     @StateObject private var viewModel = RootViewModel()
     @StateObject private var library = PhotosLibraryViewModel()
     @Environment(\.cleanerTheme) private var theme
@@ -20,16 +24,10 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
-            switch subscriptions.access {
-            case .checking:
-                ZStack {
-                    PhotoCleanerBackground()
-                    ProgressView("Checking subscription…")
-                }
-            case .locked:
-                SubscriptionView()
-            case .subscribed, .temporary, .disabled:
-                ApplicationContent
+            if isLocked && needsUnlock {
+                PrivacyGate(needsUnlock: $needsUnlock)
+            } else {
+                GateContent
             }
         }
         .onChange(of: scenePhase, initial: true) {
@@ -37,6 +35,7 @@ struct RootView: View {
             case .active:
                 Task { await subscriptions.activate() }
             case .background:
+                needsUnlock = isLocked
                 if subscriptions.access.canOpen {
                     library.suspendScan()
                     library.saveProgress(shouldDelay: false)
@@ -45,6 +44,21 @@ struct RootView: View {
             default:
                 break
             }
+        }
+    }
+
+    @ViewBuilder
+    private var GateContent: some View {
+        switch subscriptions.access {
+        case .checking:
+            ZStack {
+                PhotoCleanerBackground()
+                ProgressView("Checking subscription…")
+            }
+        case .locked:
+            SubscriptionView()
+        case .subscribed, .temporary, .disabled:
+            ApplicationContent
         }
     }
 
@@ -59,19 +73,27 @@ struct RootView: View {
                 PhotosLibraryView()
             }
 
-            Tab("Swipe", systemImage: "rectangle.portrait.on.rectangle.portrait.angled.fill", value: .swipe) {
+            Tab("Swipe", systemImage: viewModel.sectionSelected == .swipe
+                ? "rectangle.portrait.on.rectangle.portrait.angled.fill" : "rectangle.portrait.on.rectangle.portrait.angled", value: .swipe) {
                 SwipeView()
             }
 
-            Tab("Review", systemImage: "trash.fill", value: .review) {
+            Tab("Search", systemImage: "magnifyingglass", value: .search) {
+                MediaSearchView()
+            }
+
+            Tab("Review", systemImage: library.session.idsMarked.isEmpty ? "trash" : "trash.circle.fill", value: .review) {
                 ReviewView()
             }
             .badge(library.session.idsMarked.count)
         }
+        .tabViewStyle(.tabBarOnly)
+        .sensoryFeedback(.selection, trigger: viewModel.sectionSelected) { _, _ in haptic != .off }
         .animation(isMotionReduced ? nil : .snappy(duration: 0.25), value: library.session.idsMarked.count)
         .overlay {
-            if isFlying {
-                TrashFlight()
+            if let flying {
+                TrashFlight(photo: flying)
+                    .id(flying.id)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
@@ -83,12 +105,27 @@ struct RootView: View {
                 current == previous + 1
             else { return }
 
-            isFlying = true
+            flying = library.session.idsHistory.last.flatMap(library.getItem)
         }
-        .task(id: isFlying) {
-            if isFlying {
+        .overlay(alignment: .top) {
+            if let message = library.notice {
+                Label(message, systemImage: "checkmark.circle.fill")
+                    .font(.subheadline.bold())
+                    .padding(.horizontal, 18).padding(.vertical, 14)
+                    .photoGlass(in: .capsule)
+                    .allowsHitTesting(false)
+                    .transition(isMotionReduced ? .opacity : .move(edge: .top).combined(with: .opacity))
+                    .onAppear { AccessibilityNotification.Announcement(message).post() }
+            }
+        }
+        .onChange(of: library.session.progress.level) { before, after in
+            if before < after && !library.isLoading { library.showNotice(String(localized: "Level \(after)")) }
+        }
+        .animation(isMotionReduced ? nil : .snappy, value: library.notice)
+        .task(id: flying?.id) {
+            if flying != nil {
                 try? await Task.sleep(for: .milliseconds(440))
-                isFlying = false
+                if !Task.isCancelled { flying = nil }
             }
         }
         .environmentObject(viewModel)
@@ -109,9 +146,32 @@ struct RootView: View {
                 .presentationDragIndicator(.visible)
         }
         .onAppear { library.refresh() }
+        .onChange(of: widgetRoute, initial: true) { openWidget() }
+        .onChange(of: library.isLoading) { openWidget() }
         .onChange(of: scenePhase) {
             if scenePhase == .active { library.refresh() }
         }
+    }
+    /*
+     MARK: - Actions
+     */
+
+    private func openWidget() {
+        guard
+            !widgetRoute.isEmpty,
+            !library.isLoading,
+            subscriptions.access.canOpen
+        else { return }
+
+        viewModel.isSettingsPresented = false
+        if widgetRoute == "quick" && !library.session.nextQuick.isEmpty {
+            library.startQuick()
+            viewModel.showSwipe()
+        } else {
+            viewModel.sectionSelected = .home
+            viewModel.destination = widgetRoute
+        }
+        widgetRoute = ""
     }
 }
 
@@ -121,6 +181,7 @@ private struct TrashFlight: View {
      MARK: - Properties
      */
 
+    let photo: PhotoItem
     @State private var hasArrived = false
 
     /*
@@ -129,13 +190,14 @@ private struct TrashFlight: View {
 
     var body: some View {
         GeometryReader { geometry in
-            Image(systemName: "trash.fill")
-                .font(.headline)
-                .padding(11)
-                .background(PhotoCleanerStyle.coral, in: .circle)
+            PhotoImage(photo: photo, style: .thumbnail)
+                .frame(width: 66, height: 80)
+                .clipShape(.rect(cornerRadius: 16))
+                .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(.white, lineWidth: 2) }
+                .rotationEffect(.degrees(hasArrived ? 16 : -9))
                 .scaleEffect(hasArrived ? 0.45 : 1)
                 .opacity(hasArrived ? 0 : 1)
-                .position(x: geometry.size.width * (hasArrived ? 0.84 : 0.23),
+                .position(x: geometry.size.width * (hasArrived ? 0.88 : 0.23),
                           y: hasArrived ? geometry.size.height - 28 : geometry.size.height * 0.85)
                 .onAppear {
                     withAnimation(.easeIn(duration: 0.4)) { hasArrived = true }

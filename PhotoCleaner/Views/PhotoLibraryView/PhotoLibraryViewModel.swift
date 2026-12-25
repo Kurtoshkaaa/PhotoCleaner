@@ -18,22 +18,27 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
      MARK: - Properties
      */
 
+    private var memoryTask: Task<Void, Never>?
+    private let scanActivity = CleaningActivity()
+    @Published private(set) var notice: String?
+    private var taskNotice: Task<Void, Never>?
+
     @Published private(set) var weekly = WeeklyReview()
+    @Published private(set) var additions = NewMediaBatch()
     @Published private(set) var ledger = CleanupLedger.load() {
         didSet { ledger.save() }
     }
-    private(set) var idsSessionMarked = Set<String>()
+    var idsSessionMarked: Set<String> { session.idsSessionMarked }
+    private(set) var reviewRevision = UUID()
     @Published private(set) var photos: [PhotoItem] = []
     @Published private(set) var session = SwipeSession() {
         didSet {
             if session.idsMarked != oldValue.idsMarked {
-                if hasLoadedSession {
-                    idsSessionMarked.formUnion(session.idsMarked.subtracting(oldValue.idsMarked))
-                    idsSessionMarked.formIntersection(session.idsMarked)
-                }
+                reviewRevision = UUID()
+                if UserDefaults.standard.bool(forKey: WidgetSnapshot.memoryKey) { updateMemoryWidget() }
                 volumeMarked = MediaVolume(session.idsMarked.compactMap(getItem))
             }
-            if session.idsMarked != oldValue.idsMarked || session.idsKept != oldValue.idsKept {
+            if session.idsMarked != oldValue.idsMarked || session.idsKept != oldValue.idsKept || session.later != oldValue.later {
                 updateSmartClean()
             }
             saveProgress()
@@ -44,7 +49,9 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
     @Published private(set) var isDeleting = false
     @Published private(set) var isFavoriting = false
     @Published private(set) var storage: StorageSnapshot?
-    @Published private(set) var catalog = MediaCatalog()
+    @Published private(set) var catalog = MediaCatalog() {
+        didSet { reviewRevision = UUID() }
+    }
     @Published private(set) var scan: ScanResult?
     @Published private(set) var scanProgress: Double?
     @Published private(set) var scanSecondsRemaining: Int?
@@ -106,6 +113,11 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
      MARK: - Actions
      */
 
+    func refreshAndWait() async {
+        refresh()
+        await taskRefresh?.value
+    }
+
     func refresh() {
         isScanSuspended = false
         guard
@@ -144,6 +156,13 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
                     stopScan()
                     shouldResumeScan = true
                 }
+                if
+                    status == .limited,
+                    UserDefaults.standard.bool(forKey: PhotoTextIndex.enabledKey)
+                {
+                    await PhotoTextIndex.shared.limitAccess(to: Set(snapshot.catalog.byID.keys))
+                    if Task.isCancelled { return }
+                }
                 apply(snapshot)
                 scanCountProcessed = snapshot.scan?.versions.count ?? 0
                 if photos.isEmpty {
@@ -156,6 +175,7 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
                 photos = []
                 catalog = MediaCatalog()
                 resetSmartClean()
+                await PhotoTextIndex.shared.clear()
                 await MediaLibrarySnapshot.clearScan()
                 guard
                     !Task.isCancelled
@@ -209,7 +229,7 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
 
         if
             session.isQuick,
-            ids == session.batch?.ids
+            ids == session.ids
         {
             return
         }
@@ -234,7 +254,14 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
     }
 
     func isProtected(_ item: PhotoItem) -> Bool {
-        isProtectingFavorites && item.isFavorite
+        catalog.idsProtected.contains(item.id) || (isProtectingFavorites && item.isFavorite)
+    }
+
+    func applyProtection(_ rules: PhotoProtection) {
+        rules.save()
+        showNotice(String(localized: "Protection updated"))
+        isLoading = true
+        refresh()
     }
 
     func swipe(_ id: String, decision: SwipeSession.Decision) {
@@ -245,11 +272,36 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
         session.skip(id)
     }
 
+    func postpone(_ id: String, days: Int) {
+        let date = Calendar.current.date(byAdding: .day, value: days, to: .now) ?? .now
+        session.postpone(id, until: date)
+        showNotice(String(localized: "Saved for later"))
+    }
+
+    func revisit(_ items: [PhotoItem]) {
+        session.returnLater(Set(items.map(\.id)))
+        startCollection(String(localized: "Later"), items: items, titleKey: "Later")
+    }
+
     func review(_ selection: Set<String>, decision: SwipeSession.Decision) {
         session.review(selection, decision: decision)
     }
 
-    func undo() { session.undo() }
+    func undo() {
+        guard
+            !isDeleting,
+            !isFavoriting
+        else { return }
+
+        if let favorite = session.favoriteToUndo {
+            updateFavorite(favorite.id, isFavorite: false, version: favorite.version)
+        } else {
+            taskNotice?.cancel()
+            notice = nil
+            session.undo()
+        }
+    }
+
     func startOver() { session.startOver() }
 
     func favorite(_ item: PhotoItem) {
@@ -258,10 +310,18 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
             !isDeleting
         else { return }
 
-        if item.isFavorite {
+        guard
+            let current = fetchAssets([item.id])[item.id]
+        else { return }
+
+        if current.isFavorite {
             swipe(item.id, decision: .keep)
             return
         }
+        updateFavorite(item.id, isFavorite: true, version: current.modificationDate ?? .distantPast)
+    }
+
+    private func updateFavorite(_ id: String, isFavorite: Bool, version: Date) {
         taskRefresh?.cancel()
         isFavoriting = true
         Task {
@@ -270,10 +330,39 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
                 refresh()
             }
             do {
-                try await PHPhotoLibrary.shared().performChanges {
-                    PHAssetChangeRequest(for: item.asset).isFavorite = true
+                guard
+                    let current = fetchAssets([id])[id]
+                else { return }
+
+                if
+                    !isFavorite,
+                    current.isFavorite,
+                    current.modificationDate == nil || getVersion(of: current) != version
+                {
+                    // A newer edit may include a new favorite choice made outside PhotoCleaner.
+                    session.undo()
+                    showNotice(String(localized: "Photo changed. Kept your favorite."))
+                    return
                 }
-                session.review([item.id], decision: .keep)
+                if current.isFavorite != isFavorite {
+                    try await PHPhotoLibrary.shared().performChanges {
+                        PHAssetChangeRequest(for: current).isFavorite = isFavorite
+                    }
+                }
+                guard
+                    let updated = fetchAssets([id])[id],
+                    updated.isFavorite == isFavorite
+                else { return }
+
+                if isFavorite {
+                    if current.isFavorite {
+                        swipe(id, decision: .keep)
+                    } else {
+                        session.markFavorite(id, version: updated.modificationDate ?? .distantPast)
+                    }
+                } else if session.favoriteToUndo?.id == id {
+                    session.undo()
+                }
             } catch let error as PHPhotosError where error.code == .userCancelled {
                 return
             } catch {
@@ -327,6 +416,7 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
         shouldResumeScan = false
         isScanPaused = false
         UserDefaults.standard.set(true, forKey: "photoCleanerPendingScan")
+        scanActivity.start(total: source.count, isCompression: false)
         scanProgress = 0
         taskScan = Task { [weak self] in
             // A rapid pause/resume must wait for the last checkpoint to reach disk.
@@ -343,6 +433,7 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
                     let self
                 else { return }
 
+                scanActivity.finish()
                 scanProgress = nil
                 scanSecondsRemaining = nil
                 taskScan = nil
@@ -350,6 +441,7 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
                     UserDefaults.standard.set(false, forKey: "photoCleanerPendingScan")
                     scanCountProcessed = source.count
                     apply(snapshot)
+                    showNotice(String(localized: "Scan complete"))
                 } else {
                     isScanPaused = true
                     messageError = String(localized: "Your library changed during the scan. Resume to update the results.")
@@ -369,6 +461,7 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
             scanProgress != nil
         else { return }
 
+        scanActivity.finish(isPaused: true)
         taskScan?.cancel()
         scanProgress = nil
         scanSecondsRemaining = nil
@@ -397,6 +490,8 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
             !Task.isCancelled
         else { return }
 
+        scanActivity.update(processed: update.countProcessed, fraction: update.fraction,
+                            bytes: smartClean.volume.bytes, seconds: update.secondsRemaining)
         scanProgress = update.fraction
         scanSecondsRemaining = update.secondsRemaining
         scanCountProcessed = update.countProcessed
@@ -409,7 +504,9 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
             !Task.isCancelled
         else { return }
 
+        let changed = updated.idsProtected != catalog.idsProtected
         catalog = updated
+        if changed { rebuildSession() }
         scan = preview
         updateSmartClean()
     }
@@ -460,25 +557,52 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
         return true
     }
 
-    func deleteMarkedPhotos(ids: Set<String>) async -> CleanupResult? {
+    func deleteMarkedPhotos(ids: Set<String>, isSessionOnly: Bool, revision: UUID) async -> CleanupResult? {
         guard
             !isDeleting,
-            !ids.isEmpty,
-            ids == session.idsMarked
+            !isFavoriting,
+            !isLoading,
+            !ids.isEmpty
         else { return nil }
 
-        let survivors = session.duplicateMatches?.values.map(\.survivorID) ?? []
+        isDeleting = true
+        guard
+            revision == reviewRevision,
+            session.canDelete(ids, isSessionOnly: isSessionOnly),
+            ids.isDisjoint(with: catalog.idsProtected),
+            await PhotoProtection.allowsRemoval(ids),
+            revision == reviewRevision,
+            session.canDelete(ids, isSessionOnly: isSessionOnly),
+            !isLoading,
+            !isScanSuspended,
+            !isFavoriting,
+            !Task.isCancelled
+        else {
+            isDeleting = false
+            messageError = String(localized: "Your library changed. Please check the review list again.")
+            refresh()
+            return nil
+        }
+
+        isDeleting = false
+        let survivors = session.duplicateMatches?.compactMap { id, match in ids.contains(id) ? match.survivorID : nil } ?? []
         let current = fetchAssets(ids.union(survivors))
-        let stale = session.getStaleCopies { getVersion(of: current[$0]) }
+        let stale = session.getStaleCopies(removing: ids) { getVersion(of: current[$0]) }
         // Never pass the extra assets fetched for verification to deleteAssets.
         let assets = ids.compactMap { current[$0] }
         guard
             stale.isEmpty,
             assets.count == ids.count,
+            assets.allSatisfy({ asset in
+                asset.canPerform(.delete) && getVersion(of: asset) == getVersion(of: catalog.byID[asset.localIdentifier]?.asset)
+            }),
             !isProtectingFavorites || !assets.contains(where: \.isFavorite)
         else {
-            if !stale.isEmpty { session.clearStaleCopies(stale) }
-            messageError = String(localized: "Your library changed. Please check the review list again.")
+            let staleSelected = stale.intersection(ids)
+            if !staleSelected.isEmpty { session.clearStaleCopies(staleSelected) }
+            messageError = staleSelected.count < stale.count
+                ? String(localized: "Another session contains a copy of this original. Keep the original or review both files together.")
+                : String(localized: "Your library changed. Please check the review list again.")
             refresh()
             return nil
         }
@@ -487,7 +611,7 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
         stopScan()
         taskRefresh?.cancel()
         let before = StorageSnapshot.read()
-        let volume = volumeMarked
+        let volume = MediaVolume(ids.compactMap(getItem))
         let kept = session.countKept
         isDeleting = true
         var hasAppliedSnapshot = false
@@ -537,6 +661,8 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
 
     private func apply(_ snapshot: MediaLibrarySnapshot) {
         catalog = snapshot.catalog
+        Task { await LibraryTimeline.shared.observe(snapshot.catalog) }
+        updateMemoryWidget()
         photos = snapshot.items
         sizesMeasured = sizesMeasured.filter { identifier, measured in
             guard
@@ -557,6 +683,10 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
     }
 
     private func resetSmartClean() {
+        additions = NewMediaBatch()
+        Task { await LibraryTimeline.shared.clear() }
+        memoryTask?.cancel()
+        WidgetSnapshot.clear()
         taskSmartClean?.cancel()
         smartClean = SmartCleanPlan()
         weekly = WeeklyReview()
@@ -575,7 +705,7 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
 
             let plan = await SmartCleanPlan.prepare(
                 catalog: catalog,
-                keeping: session.idsKept,
+                keeping: session.idsKept.union(session.later.keys),
                 marked: session.idsMarked,
                 protectFavorites: isProtectingFavorites
             )
@@ -590,9 +720,19 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
             else { return }
 
             weekly = report
+            let newer = await LibraryTimeline.shared.pending(
+                catalog: catalog, session: session, shouldProtect: isProtectingFavorites
+            )
+            guard
+                !Task.isCancelled
+            else { return }
+
+            additions = newer
+            WidgetSnapshot.publish(report: report, progress: session.progress, storage: storage)
             if UserDefaults.standard.bool(forKey: WeeklyReview.key) {
                 await report.updateReminder()
             }
+            if !Task.isCancelled { await newer.updateReminder() }
         }
     }
 
@@ -604,7 +744,25 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
 
         let protected = isProtectingFavorites ? catalog.collections[.favorites, default: []].map(\.id) : []
         session.updatePhotos(catalog.collections[.photos, default: []].map(\.id),
-                             all: Set(catalog.byID.keys), protected: Set(protected))
+                             all: Set(catalog.byID.keys), protected: Set(protected).union(catalog.idsProtected))
+    }
+
+    func showNotice(_ value: String) {
+        taskNotice?.cancel()
+        notice = value
+        taskNotice = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { self?.notice = nil }
+        }
+    }
+
+    func updateMemoryWidget() {
+        memoryTask?.cancel()
+        let item = catalog.collections[.memories]?.first { item in
+            !item.isVideo && !item.isScreenshot && !isProtected(item) &&
+                !catalog.idsImportant.contains(item.id) && !session.idsMarked.contains(item.id)
+        }
+        memoryTask = Task { await WidgetSnapshot.publishMemory(item) }
     }
 
     func updateWidgetGoal() {
@@ -631,6 +789,7 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
         defaults.set(count, forKey: "reviewed")
         defaults.set(Date.now, forKey: "updated")
         WidgetCenter.shared.reloadTimelines(ofKind: "QuickCleanProgress")
+        WidgetCenter.shared.reloadTimelines(ofKind: "daily")
     }
 }
 

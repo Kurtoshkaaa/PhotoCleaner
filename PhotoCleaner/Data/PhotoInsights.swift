@@ -10,7 +10,7 @@ nonisolated enum PhotoInsights {
      */
 
     // Keep only category identifiers. OCR text and code payloads never enter the cache.
-    static func classify(_ image: CGImage) -> [String]? {
+    static func classify(_ image: CGImage, isScreenshot: Bool = false) -> [String]? {
         let barcodes = VNDetectBarcodesRequest()
         barcodes.symbologies = [.qr]
         let regions = VNDetectTextRectanglesRequest()
@@ -25,9 +25,17 @@ nonisolated enum PhotoInsights {
         let boxes = regions.results ?? []
         let hasQR = barcodes.results?.isEmpty == false || containsCode(image)
         var tags = hasQR ? ["QR codes"] : []
+        if !isScreenshot && !hasQR {
+            let classification = VNClassifyImageRequest()
+            configure(classification)
+            if (try? handler.perform([classification])) != nil {
+                let labels = (classification.results ?? []).filter { $0.confidence >= 0.45 }.map(\.identifier)
+                tags.append(contentsOf: PhotoTopics.subjects(labels))
+            }
+        }
         guard
             !boxes.isEmpty
-        else { return tags }
+        else { return isScreenshot ? tags + ["Other screenshots"] : tags }
 
         let recognition = VNRecognizeTextRequest()
         configure(recognition)
@@ -56,11 +64,16 @@ nonisolated enum PhotoInsights {
         if lines.count >= 6 {
             tags.append("Documents")
         } else if
-            tags.isEmpty,
+            !hasQR,
+            !tags.contains("Receipts"),
+            !tags.contains("Tickets"),
             !lines.isEmpty,
             boxes.contains(where: { $0.boundingBox.height > 0.065 })
         {
             tags.append("Memes & captions")
+        }
+        if isScreenshot {
+            tags.append(contentsOf: PhotoTopics.screens(content, isTicket: tags.contains("Tickets")))
         }
         return tags
     }
@@ -74,7 +87,7 @@ nonisolated enum PhotoInsights {
         #endif
     }
 
-    private static func configure(_ request: VNRequest) {
+    static func configure(_ request: VNRequest) {
         #if targetEnvironment(simulator)
         if let devices = try? request.supportedComputeStageDevices {
             for (stage, options) in devices {

@@ -90,6 +90,21 @@ struct CleanupSummary: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: 68, height: 68)
+                .padding(10)
+                .background {
+                    if
+                        let before = result.before,
+                        let after = result.after
+                    {
+                        Circle().stroke(.secondary.opacity(0.18), lineWidth: 5)
+                        Circle()
+                            .trim(from: 0, to: hasAppeared ? after.fraction : before.fraction)
+                            .stroke(AngularGradient(colors: [theme.light, .mint, theme.light], center: .center),
+                                    style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                            .animation(isMotionReduced ? nil : .easeInOut(duration: 1.2), value: hasAppeared)
+                    }
+                }
                 .scaleEffect(isMotionReduced || hasAppeared ? 1 : 0.8)
                 .animation(isMotionReduced ? nil : .spring(duration: 0.5), value: hasAppeared)
                 .accessibilityHidden(true)

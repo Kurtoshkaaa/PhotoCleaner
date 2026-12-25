@@ -28,9 +28,11 @@ nonisolated struct MediaLibrarySnapshot {
         items.reserveCapacity(assets.count)
         for index in 0..<assets.count {
             if Task.isCancelled { break }
-            let asset = assets.object(at: index)
-            if asset.mediaType == .image || asset.mediaType == .video {
-                items.append(PhotoItem(asset: asset, bytes: PhotoItem.getSize(asset)))
+            autoreleasepool {
+                let asset = assets.object(at: index)
+                if asset.mediaType == .image || asset.mediaType == .video {
+                    items.append(PhotoItem(asset: asset, bytes: PhotoItem.getSize(asset)))
+                }
             }
         }
 
@@ -65,7 +67,7 @@ nonisolated struct MediaLibrarySnapshot {
         let sized = items.map { item in
             PhotoItem(asset: item.asset, bytes: item.bytes ?? scan?.sizes[item.id])
         }
-        let albums = Task.isCancelled || !includeAlbums ? [] : MediaCatalog.fetchAlbums(sized)
+        let albums = Task.isCancelled || (!includeAlbums && PhotoProtection.load().albumIDs.isEmpty) ? [] : MediaCatalog.fetchAlbums(sized)
         return Self(
             items: sized,
             catalog: MediaCatalog(items: sized, albums: albums, scan: scan),

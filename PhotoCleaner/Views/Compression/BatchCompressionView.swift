@@ -161,6 +161,7 @@ struct BatchCompressionView: View {
                     .disabled(batch.isRunning)
                 if
                     !batch.idsRemoved.contains(result.id),
+                    !library.isProtected(result.item),
                     library.getItem(result.id) != nil,
                     library.session.idsMarked.isDisjoint(with: [result.id, receipt.identifier])
                 {

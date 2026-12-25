@@ -31,7 +31,8 @@ struct PhotoActionStyle: ButtonStyle {
             .shadow(color: tint.opacity(0.25), radius: 12, y: 5)
             .contentShape(.capsule)
             .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
+            .offset(y: configuration.isPressed && !isMotionReduced ? 2 : 0)
             .scaleEffect(configuration.isPressed && !isMotionReduced ? 0.96 : 1)
-            .animation(isMotionReduced ? nil : .snappy(duration: 0.16), value: configuration.isPressed)
+            .animation(isMotionReduced ? nil : .spring(duration: 0.24, bounce: 0.24), value: configuration.isPressed)
     }
 }

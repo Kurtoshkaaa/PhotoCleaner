@@ -1,7 +1,7 @@
 import Foundation
 import Photos
 
-nonisolated enum CollectionKind: String, CaseIterable, Identifiable {
+nonisolated enum CollectionKind: String, CaseIterable, Identifiable, Codable {
     case similar = "Similar photos"
     case duplicates = "Duplicates"
     case screenshots = "Screenshots"
@@ -14,6 +14,19 @@ nonisolated enum CollectionKind: String, CaseIterable, Identifiable {
     case videos = "All videos"
     case favorites = "Favorites"
     case photos = "All photos"
+    case pets = "Animals"
+    case dogs = "Dogs"
+    case food = "Food"
+    case cars = "Cars"
+    case outdoors = "Nature"
+    case chat = "Chats"
+    case shopping = "Shopping"
+    case finance = "Banking"
+    case booking = "Bookings"
+    case places = "Maps and addresses"
+    case social = "Social media"
+    case past = "Past dates"
+    case otherScreens = "Other screenshots"
     case documents = "Documents"
     case receipts = "Receipts"
     case memes = "Memes & captions"
@@ -28,12 +41,27 @@ nonisolated enum CollectionKind: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
     var title: String { String(localized: String.LocalizationValue(rawValue)) }
-    static let insights: [Self] = [.documents, .receipts, .memes, .codes, .tickets, .dark, .bright]
+    static let screens: [Self] = [.chat, .shopping, .finance, .booking, .places, .social, .past, .otherScreens]
+    static let subjects: [Self] = [.pets, .dogs, .food, .cars, .outdoors]
+    static let insights: [Self] = [.documents, .receipts, .memes, .codes, .tickets, .dark, .bright] + subjects + screens
     var needsScan: Bool { isGrouped || self == .blurry || Self.insights.contains(self) }
     var isGrouped: Bool { self == .similar || self == .duplicates }
 
     var symbol: String {
         switch self {
+        case .pets: "pawprint.fill"
+        case .dogs: "dog.fill"
+        case .food: "fork.knife"
+        case .cars: "car.fill"
+        case .outdoors: "leaf.fill"
+        case .chat: "message.fill"
+        case .shopping: "bag.fill"
+        case .finance: "creditcard.fill"
+        case .booking: "calendar.badge.clock"
+        case .places: "map.fill"
+        case .social: "at"
+        case .past: "calendar.badge.exclamationmark"
+        case .otherScreens: "rectangle.on.rectangle"
         case .documents: "doc.text.viewfinder"
         case .receipts: "receipt"
         case .memes: "text.bubble"
@@ -74,6 +102,7 @@ nonisolated struct MediaCatalog {
      */
 
     private(set) var idsRecent: [String] = []
+    private(set) var idsProtected = Set<String>()
     private(set) var idsImportant = Set<String>()
     private(set) var byID: [String: PhotoItem] = [:]
     private(set) var volumes: [CollectionKind: MediaVolume] = [:]
@@ -83,6 +112,12 @@ nonisolated struct MediaCatalog {
     private(set) var months: [MediaSection] = []
     private(set) var years: [MediaSection] = []
     private(set) var albums: [MediaSection] = []
+    var photoFraction: Double? {
+        let photos = volumes[.photos]?.bytes ?? 0
+        let total = photos + (volumes[.videos]?.bytes ?? 0)
+        return total > 0 ? Double(photos) / Double(total) : nil
+    }
+
     private(set) var day = Calendar.current.startOfDay(for: Date())
 
     /*
@@ -99,6 +134,11 @@ nonisolated struct MediaCatalog {
         let screenshotCutoff = calendar.date(byAdding: .day, value: -90, to: now) ?? now
         let cutoff = calendar.date(byAdding: .year, value: -1, to: now) ?? now
         self.albums = albums
+        let rules = PhotoProtection.load()
+        let cutoffRecent = calendar.date(byAdding: .day, value: -7, to: now) ?? now
+        for album in albums where rules.albumIDs.contains(album.id) {
+            idsProtected.formUnion(album.items.map(\.id))
+        }
         byID = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
         var monthsMap: [Date: [PhotoItem]] = [:]
         var yearsMap: [Date: [PhotoItem]] = [:]
@@ -106,6 +146,7 @@ nonisolated struct MediaCatalog {
 
         for (index, item) in items.enumerated() {
             positions[item.id] = index
+            if rules.protects(item.asset, since: cutoffRecent) { idsProtected.insert(item.id) }
             if
                 let date = item.asset.addedDate ?? item.asset.creationDate,
                 date >= weekStart
@@ -209,6 +250,7 @@ nonisolated struct MediaCatalog {
 
     private mutating func applyMatches(_ scan: ScanResult) {
         idsImportant = scan.idsImportant
+        if PhotoProtection.load().isDocumentEnabled { idsProtected.formUnion(idsImportant) }
         for kind in CollectionKind.insights {
             let ids = scan.categories?[kind.rawValue] ?? []
             collections[kind] = ids.compactMap { byID[$0] }
