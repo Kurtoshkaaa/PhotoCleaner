@@ -7,6 +7,7 @@ extension EnvironmentValues {
      */
 
     @Entry var isPhotoGlassEnabled = true
+    @Entry var glassIntensity = 0.7
 }
 
 struct PhotoGlassPreferences: ViewModifier {
@@ -16,8 +17,10 @@ struct PhotoGlassPreferences: ViewModifier {
      */
 
     static let key = "photoCleanerGlassEnabled"
+    static let intensityKey = "cleanerGlassIntensity"
+    @AppStorage(Self.intensityKey) private var intensity = 0.7
     @AppStorage(CleanerAppearance.key) private var appearance = CleanerAppearance.dark
-    @AppStorage("cleanerTheme") private var theme = CleanerTheme.purple
+    @AppStorage(CleanerTheme.key) private var theme = CleanerTheme.purple
     @AppStorage(Self.key) private var isEnabled = true
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @Environment(\.accessibilityReduceTransparency) private var isTransparencyReduced
@@ -30,8 +33,9 @@ struct PhotoGlassPreferences: ViewModifier {
         content
             .environment(\.isPhotoGlassEnabled, isEnabled && !isTransparencyReduced)
             .environment(\.cleanerTheme, theme)
+            .environment(\.glassIntensity, min(1, max(0.1, intensity)))
             .animation(isTransparencyReduced || isMotionReduced ? nil : .easeInOut(duration: 0.32), value: theme)
-            .preferredColorScheme(appearance.scheme)
+            .preferredColorScheme(theme == .pureBlack ? .dark : appearance.scheme)
     }
 }
 
@@ -42,6 +46,8 @@ private struct PhotoGlassSurface<Surface: Shape>: ViewModifier {
      */
 
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.glassIntensity) private var intensity
+    @Environment(\.cleanerTheme) private var theme
     let shape: Surface
     let tint: Color?
     let isInteractive: Bool
@@ -54,12 +60,13 @@ private struct PhotoGlassSurface<Surface: Shape>: ViewModifier {
      */
 
     func body(content: Content) -> some View {
+        let solid = tint ?? (scheme == .light ? .white : theme == .pureBlack ? Color(white: 0.1) : PhotoCleanerStyle.surface)
         let glass = Glass.regular
-            .tint(tint?.opacity(scheme == .light ? 0.9 : 0.6))
+            .tint(tint?.opacity((scheme == .light ? 1 : 0.8) * (1 - 0.35 * intensity)))
             .interactive(isInteractive && !isMotionReduced)
 
         content
-            .background(isGlassEnabled ? .clear : tint ?? (scheme == .light ? .white : PhotoCleanerStyle.surface), in: shape)
+            .background(solid.opacity(isGlassEnabled ? (1 - intensity) * 0.85 : 1), in: shape)
             .glassEffect(isGlassEnabled ? glass : .identity, in: shape)
     }
 }

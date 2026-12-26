@@ -6,6 +6,7 @@ enum HomeTool: String, Identifiable, CaseIterable {
      MARK: - Properties
      */
 
+    case calendar, best, studio, scan, challenge
     case battle, duplicates, similar, blurry, large, modes, new, deferred
     case albums, events, wrapped, compress, videos, allVideos, live
     case rules, screenshots, oldScreens, screenshotTimeline, textIndex, habits, storage, safeShare, protection
@@ -16,6 +17,11 @@ enum HomeTool: String, Identifiable, CaseIterable {
 
     var title: LocalizedStringKey {
         switch self {
+        case .calendar: "Time Machine"
+        case .best: "Keep the best"
+        case .studio: "Screenshot studio"
+        case .scan: "Library scan"
+        case .challenge: "Daily challenge"
         case .battle: "Photo Battles"
         case .duplicates: "Duplicates"
         case .similar: "Similar photos"
@@ -45,6 +51,11 @@ enum HomeTool: String, Identifiable, CaseIterable {
 
     var symbol: String {
         switch self {
+        case .calendar: "calendar.badge.clock"
+        case .best: "star.square.on.square.fill"
+        case .studio: "rectangle.stack.badge.plus"
+        case .scan: "viewfinder"
+        case .challenge: "sun.max.fill"
         case .battle: "trophy.fill"
         case .duplicates: "square.on.square.fill"
         case .similar: "photo.stack.fill"
@@ -75,10 +86,10 @@ enum HomeTool: String, Identifiable, CaseIterable {
     var color: Color {
         switch self {
         case .battle, .live, .screenshotTimeline, .deferred: .pink
-        case .wrapped, .rules, .modes, .blurry: .indigo
-        case .albums, .new, .similar, .habits: .purple
-        case .events, .screenshots, .large, .oldScreens: .orange
-        case .compress, .protection, .safeShare, .textIndex: .teal
+        case .calendar, .wrapped, .rules, .modes, .blurry: .indigo
+        case .scan, .albums, .new, .similar, .habits: .purple
+        case .best, .challenge, .events, .screenshots, .large, .oldScreens: .orange
+        case .studio, .compress, .protection, .safeShare, .textIndex: .teal
         case .videos, .allVideos, .duplicates, .storage: .blue
         }
     }
@@ -129,10 +140,10 @@ enum ToolGroup: String, CaseIterable {
 
     var tools: [HomeTool] {
         switch self {
-        case .clean: [.battle, .duplicates, .similar, .blurry, .large, .modes, .new, .deferred]
-        case .organize: [.albums, .events, .wrapped]
+        case .clean: [.battle, .best, .challenge, .scan, .duplicates, .similar, .blurry, .large, .modes, .new, .deferred]
+        case .organize: [.calendar, .albums, .events, .wrapped]
         case .compress: [.compress, .videos, .allVideos, .live]
-        case .smart: [.rules, .screenshots, .oldScreens, .screenshotTimeline, .textIndex, .habits, .storage]
+        case .smart: [.studio, .rules, .screenshots, .oldScreens, .screenshotTimeline, .textIndex, .habits, .storage]
         case .privacy: [.safeShare, .protection]
         }
     }

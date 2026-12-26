@@ -8,6 +8,7 @@ struct ComparisonView: View {
 
     let groups: [MediaSection]
     let isExact: Bool
+    var scope: Set<String>?
 
     @EnvironmentObject private var library: PhotosLibraryViewModel
     @EnvironmentObject private var navigation: RootViewModel
@@ -281,7 +282,12 @@ struct ComparisonView: View {
      */
 
     private func getCurrentGroups() -> [MediaSection] {
-        library.catalog.groups[isExact ? .duplicates : .similar, default: []]
+        let source = library.catalog.groups[isExact ? .duplicates : .similar, default: []]
+        guard
+            let scope
+        else { return source }
+
+        return source.filter { group in group.items.allSatisfy { scope.contains($0.id) } }
     }
 
     private func getCopies(in source: [MediaSection]) -> [PhotoItem] {

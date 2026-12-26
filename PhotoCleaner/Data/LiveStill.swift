@@ -14,9 +14,9 @@ nonisolated enum LiveStill {
         let movie: URL
         let main: Data
         let frames: [CGImage]
+        let indexBest: Int?
         let originalSize: Int64
 
-        var estimate: Int64 { max(0, originalSize - Int64(main.count)) }
         func discard() { try? FileManager.default.removeItem(at: movie) }
     }
 
@@ -47,9 +47,32 @@ nonisolated enum LiveStill {
         do {
             try await PHAssetResourceManager.default().writeData(for: paired, toFile: url, options: nil)
             try Task.checkCancellation()
-            let frames = await VideoStudio.frames(AVURLAsset(url: url), count: 12, width: 320)
+            let movie = AVURLAsset(url: url)
+            let generator = getGenerator(movie)
+            generator.maximumSize = CGSize(width: 480, height: 480)
+            let duration = try await movie.load(.duration).seconds
+            guard
+                duration.isFinite,
+                duration > 0
+            else { throw CompressionError.unavailable }
+
+            var frames = [CGImage]()
+            for index in 0..<12 {
+                try Task.checkCancellation()
+                let time = getTime(index, duration: duration)
+                guard
+                    let frame = try? await generator.image(at: time).image
+                else {
+                    frames = []
+                    break
+                }
+
+                frames.append(frame)
+            }
+            let scores = frames.map(FrameSharpness.measure)
+            let best = scores.indices.filter { scores[$0] > 1 }.max { scores[$0] < scores[$1] }
             let size = try await MediaScan.localSize(of: item) ?? 0
-            return Preview(movie: url, main: image, frames: frames.count == 12 ? frames : [], originalSize: size)
+            return Preview(movie: url, main: image, frames: frames, indexBest: best, originalSize: size)
         } catch {
             try? FileManager.default.removeItem(at: url)
             throw error
@@ -57,14 +80,12 @@ nonisolated enum LiveStill {
     }
 
     @concurrent
-    static func save(_ preview: Preview, index: Int?, item: PhotoItem) async throws -> Copy {
-        let data: Data
+    static func encode(_ preview: Preview, index: Int?) async throws -> Data {
         if let index {
             let movie = AVURLAsset(url: preview.movie)
-            let generator = AVAssetImageGenerator(asset: movie)
-            generator.appliesPreferredTrackTransform = true
+            let generator = getGenerator(movie)
             let duration = try await movie.load(.duration).seconds
-            let time = CMTime(seconds: duration * (Double(index) + 0.5) / 12, preferredTimescale: 600)
+            let time = getTime(index, duration: duration)
             let frame = try await generator.image(at: time).image
             let output = NSMutableData()
             guard
@@ -76,11 +97,19 @@ nonisolated enum LiveStill {
                 CGImageDestinationFinalize(destination)
             else { throw CompressionError.unsupported }
 
-            data = output as Data
-        } else {
-            data = preview.main
+            return output as Data
         }
+        return preview.main
+    }
 
+    @concurrent
+    static func save(_ preview: Preview, data: Data, item: PhotoItem) async throws -> Copy {
+        guard
+            let original = PHAsset.fetchAssets(withLocalIdentifiers: [item.id], options: nil).firstObject,
+            original.modificationDate == item.asset.modificationDate
+        else { throw CompressionError.changed }
+
+        try CompressionError.requireSpace(bytes: Int64(data.count), available: StorageSnapshot.read()?.free)
         let id = Mutex<String?>(nil)
         try await PHPhotoLibrary.shared().performChanges {
             let request = PHAssetCreationRequest.forAsset()
@@ -100,6 +129,18 @@ nonisolated enum LiveStill {
         else { throw CompressionError.verification }
 
         return Copy(id: identifier, version: copy.modificationDate, savings: max(0, preview.originalSize - Int64(data.count)))
+    }
+
+    static func getTime(_ index: Int, duration: Double) -> CMTime {
+        CMTime(seconds: duration * (Double(index) + 0.5) / 12, preferredTimescale: 600)
+    }
+
+    private static func getGenerator(_ movie: AVAsset) -> AVAssetImageGenerator {
+        let generator = AVAssetImageGenerator(asset: movie)
+        generator.appliesPreferredTrackTransform = true
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        return generator
     }
 
     @concurrent

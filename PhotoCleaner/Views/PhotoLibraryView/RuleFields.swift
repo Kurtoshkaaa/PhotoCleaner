@@ -20,6 +20,7 @@ struct RuleFields: View {
                 Label(kind.title, systemImage: kind.symbol).tag(Optional(kind))
             }
         }
+        HuePalette(selection: $query.hue)
         choice("Older than", selection: $query.daysOlder, value: query.daysOlder == 0 ? String(localized: "All") : String(localized: "\(query.daysOlder) days")) {
             Text("All").tag(0)
             ForEach(Array(Set([7, 30, 90, 180, 365, query.daysOlder])).filter { $0 > 0 }.sorted(), id: \.self) { value in

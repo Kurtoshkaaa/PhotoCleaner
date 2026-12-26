@@ -23,7 +23,28 @@ struct PhotoBattleChecks {
         precondition(battle.pair == ["second", "third"] && battle.number == 2)
         battle.keepBoth(round: 2)
         precondition(battle.pair == ["third", "fourth"])
+        let versions = Dictionary(uniqueKeysWithValues: battle.identifiers.map { ($0, Date(timeIntervalSinceReferenceDate: 815_293_661.3)) })
+        guard
+            let draft = battle.getDraft(versions: versions, extras: []),
+            let restored = PhotoBattle.restore(draft, versions: versions)
+        else { preconditionFailure() }
+
+        precondition(restored.game.pair == battle.pair && restored.game.finalists == battle.finalists)
+        precondition(PhotoBattle.getParticipants(draft) == battle.identifiers)
+        var changed = versions
+        changed["third"] = .now
+        precondition(PhotoBattle.restore(draft, versions: changed) == nil)
+        changed.removeValue(forKey: "third")
+        precondition(PhotoBattle.restore(draft, versions: changed) == nil)
+        precondition(PhotoBattle.restore(Data([0, 2, 3]), versions: versions) == nil)
         battle.choose("fourth", round: 3)
+        guard
+            let finals = battle.getDraft(versions: versions, extras: ["first"]),
+            let result = PhotoBattle.restore(finals, versions: versions)
+        else { preconditionFailure() }
+
+        precondition(result.game.isFinished && result.extras == ["first"])
+        precondition(result.game.finalists == battle.finalists)
         precondition(battle.isFinished && battle.pair.isEmpty)
         precondition(battle.finalists == ["second", "third", "fourth"])
         battle.undo()

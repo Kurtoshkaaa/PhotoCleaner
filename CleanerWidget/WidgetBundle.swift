@@ -16,6 +16,10 @@ struct CleanerBundle: WidgetBundle {
         LibraryWidget(kind: "streak", title: "Streak", icon: "flame.fill")
         LibraryWidget(kind: "week", title: "Weekly report", icon: "chart.xyaxis.line")
         LibraryWidget(kind: "memories", title: "On this day", icon: "photo.stack.fill")
+        LibraryWidget(kind: "calendar", title: "This month", icon: "calendar")
+        LibraryWidget(kind: "challenge", title: "Daily challenge", icon: "sun.max.fill")
+        LibraryWidget(kind: "new", title: "Only new", icon: "photo.badge.plus")
+        LibraryWidget(kind: "battle", title: "Photo Battles", icon: "trophy.fill")
         CleanupLiveWidget()
     }
 }
@@ -50,7 +54,9 @@ struct LibraryWidget: Widget {
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: ProgressProvider()) { entry in
-            LibraryWidgetView(kind: kind, title: title, icon: icon, entry: entry)
+            WidgetVisibility {
+                LibraryWidgetView(kind: kind, title: title, icon: icon, entry: entry)
+            }
                 .widgetURL(URL(string: "photocleaner-kurto://" + kind))
         }
         .configurationDisplayName(Text(title))
@@ -88,7 +94,8 @@ private struct LibraryWidgetView: View {
         let total = settings?.integer(forKey: "total") ?? 0
         let updated = settings?.object(forKey: "snapshotDate") as? Date ?? .distantPast
         let isCurrent = Calendar.current.isDate(updated, inSameDayAs: entry.date)
-        let count = settings?.integer(forKey: kind == "streak" ? "streak" : "weekCount") ?? 0
+        let countKey = kind == "streak" ? "streak" : kind == "new" ? "newCount" : "weekCount"
+        let count = settings?.integer(forKey: countKey) ?? 0
         let progress = kind == "storage" ? 1 - Double(free) / Double(max(1, total)) : Double(entry.count) / Double(max(1, entry.goal))
         let isCompact = family == .accessoryCircular
         let hasRing = kind == "daily" || kind == "storage"
@@ -96,7 +103,38 @@ private struct LibraryWidgetView: View {
             if !isCompact {
                 Label(title, systemImage: icon).font(.caption.bold())
             }
-            if hasRing && (kind != "storage" || total > 0) {
+            if kind == "battle" {
+                Image(systemName: icon).font(isCompact ? .headline : .largeTitle)
+                if !isCompact { Text("Choose the best shot").font(.caption.bold()) }
+            } else if kind == "calendar" {
+                let month = settings?.integer(forKey: "monthTotal") ?? 0
+                let done = settings?.integer(forKey: "monthDone") ?? 0
+                if
+                    month > 0,
+                    Calendar.current.isDate(updated, equalTo: entry.date, toGranularity: .month)
+                {
+                    let value = Double(done) / Double(month)
+                    Gauge(value: min(1, value)) { Image(systemName: icon) } currentValueLabel: {
+                        Text(value, format: .percent.precision(.fractionLength(0)))
+                    }
+                    .gaugeStyle(.accessoryCircular).tint(.mint)
+                    if family == .systemSmall || family == .systemMedium {
+                        Text("\(done) of \(month) reviewed").font(.caption.bold())
+                    }
+                } else {
+                    Text(isCompact ? "—" : "Open PhotoCleaner").font(.caption)
+                }
+            } else if kind == "challenge" && isCurrent {
+                let amount = settings?.integer(forKey: "challengeCount") ?? 0
+                if amount > 0 {
+                    Text(amount, format: .number).font(.title2.bold())
+                } else if isCompact {
+                    Image(systemName: "chart.xyaxis.line")
+                }
+                if !isCompact {
+                    Text(settings?.string(forKey: "challengeTitle") ?? "").font(.subheadline.bold()).lineLimit(2)
+                }
+            } else if hasRing && (kind != "storage" || total > 0) {
                 Gauge(value: min(1, max(0, progress))) { Image(systemName: icon) } currentValueLabel: {
                     if kind == "storage" {
                         Text(progress, format: .percent.precision(.fractionLength(0)))
@@ -138,7 +176,9 @@ private struct LibraryWidgetView: View {
                     Text(count, format: .number).font(.title2.bold()).monospacedDigit()
                 }
                 if family == .systemMedium || family == .systemSmall {
-                    if kind == "week" {
+                    if kind == "new" {
+                        Text("To review").font(.caption)
+                    } else if kind == "week" {
                         HStack {
                             Text("To review").font(.caption)
                             if (settings?.integer(forKey: "weekBytes") ?? 0) > 0 {
@@ -158,16 +198,17 @@ private struct LibraryWidgetView: View {
             if
                 family == .systemMedium,
                 kind != "memories",
-                let url = URL(string: "photocleaner-kurto://quick")
+                let url = URL(string: kind == "challenge" ? "photocleaner-kurto://battle" : "photocleaner-kurto://quick")
             {
                 Link(destination: url) {
-                    Label("Quick Clean", systemImage: "bolt.fill").font(.caption.bold())
+                    Label(kind == "challenge" ? "Photo Battles" : "Quick Clean",
+                          systemImage: kind == "challenge" ? "trophy.fill" : "bolt.fill").font(.caption.bold())
                 }
             }
         }
         .minimumScaleFactor(0.7)
         .containerBackground(for: .widget) {
-            LinearGradient(colors: [.indigo, .black], startPoint: .topLeading, endPoint: .bottomTrailing)
+            LinearGradient(colors: [WidgetStyle.tint, .black], startPoint: .topLeading, endPoint: .bottomTrailing)
         }
     }
 }

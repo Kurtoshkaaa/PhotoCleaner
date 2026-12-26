@@ -17,11 +17,13 @@ struct BattleComparison: View {
     let pair: BattlePair
     let selectAction: (String?) -> Void
     @Environment(\.cleanerTheme) private var theme
+    @Environment(\.isPrivateReview) private var isPrivateReview
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @Environment(\.dynamicTypeSize) private var sizeText
     @AppStorage("battleSplit") private var isSplit = false
     @AppStorage("swipeHaptic") private var haptic = SwipeHaptic.medium
     @State private var zoom = ComparisonZoom()
+    @State private var match: BattleAnalysis.Match?
     @State private var fraction = 0.5
     @State private var isReversed = false
     @State private var ready = Set<String>()
@@ -51,13 +53,15 @@ struct BattleComparison: View {
                             Rectangle().frame(width: size.width * (isSplitActive ? 1 - fraction : isShowingSecond ? 1 : 0))
                         }
                 }
+                .environment(\.isPrivateReview, false)
                 .id(retry)
                 .frame(width: size.width, height: size.height)
                 .clipped()
                 .contentShape(.rect)
+                .privateMedia(photo: pair.first)
                 .gesture(magnification(in: size), isEnabled: isLoaded)
                 .simultaneousGesture(pan(in: size), isEnabled: zoom.scale > 1)
-                .simultaneousGesture(hold, isEnabled: !isSplit && isLoaded)
+                .simultaneousGesture(hold, isEnabled: !isSplit && isLoaded && !isPrivateReview)
                 .onTapGesture(count: 2) { point in toggleZoom(around: point, in: size) }
                 .overlay(alignment: .top) { Labels }
                 .overlay {
@@ -82,6 +86,7 @@ struct BattleComparison: View {
             /*
              */
 
+            BattleInsights(pair: pair, isLoaded: isLoaded, selection: match?.id, focusAction: focus)
             if isSplit {
                 Label("Drag the divider", systemImage: "arrow.left.and.right")
                     .font(.subheadline.weight(.semibold))
@@ -106,6 +111,9 @@ struct BattleComparison: View {
                 .ignoresSafeArea()
         }
         .environment(\.colorScheme, .dark)
+        .onChange(of: zoom.scale) {
+            if zoom.scale <= 1 { match = nil }
+        }
         .sensoryFeedback(trigger: isShowingSecond) { _, _ in haptic.impact }
         .sensoryFeedback(.selection, trigger: isSplit) { _, _ in haptic != .off }
         .task(id: retry) {
@@ -207,6 +215,7 @@ struct BattleComparison: View {
     @ViewBuilder
     private func layer(_ photo: PhotoItem, in size: CGSize) -> some View {
         let transform = zoomActive ?? zoom
+        let correction = photo.id == pair.second.id ? match?.correction ?? .zero : .zero
         PhotoImage(photo: photo, style: .preview) { isReady in
             if isReady {
                 ready.insert(photo.id)
@@ -215,7 +224,7 @@ struct BattleComparison: View {
             }
         }
         .scaleEffect(transform.scale)
-        .offset(transform.getOffset(image: getSize(photo), in: size))
+        .offset(transform.getOffset(image: getSize(photo), in: size, correction: correction))
         .frame(width: size.width, height: size.height)
         .clipped()
         .background(.black)
@@ -290,6 +299,14 @@ struct BattleComparison: View {
     /*
      MARK: - Actions
      */
+
+    private func focus(_ target: BattleAnalysis.Match) {
+        withAnimation(isMotionReduced ? nil : .snappy(duration: 0.28)) {
+            match = target
+            zoom = .focused(on: target.first.region)
+            fraction = 0.5
+        }
+    }
 
     private func toggleZoom(around point: CGPoint, in size: CGSize) {
         guard

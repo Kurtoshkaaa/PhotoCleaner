@@ -20,6 +20,7 @@ final class CleaningActivity {
         finish()
         guard
             total > 0,
+            !UserDefaults.standard.bool(forKey: AppPrivacy.reviewKey),
             ActivityAuthorizationInfo().areActivitiesEnabled
         else { return }
 
@@ -32,6 +33,7 @@ final class CleaningActivity {
     func update(processed: Int, fraction: Double, bytes: Int64, seconds: Int?) {
         guard
             let activity,
+            !UserDefaults.standard.bool(forKey: AppPrivacy.reviewKey),
             Date.now.timeIntervalSince(lastUpdate) >= 2 || processed == activity.attributes.total
         else { return }
 

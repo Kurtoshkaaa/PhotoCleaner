@@ -21,6 +21,10 @@ struct SubscriptionView: View {
     @State private var planSelected = SubscriptionPlan.weekly
     @State private var hasAppeared = false
 
+    private var highlightedBenefit: CleanupFocus.Benefit? {
+        focus == .space || focus == .videos ? .compress : focus.benefits.first
+    }
+
     private var selected: SubscriptionOption? {
         store.options.first { $0.plan == planSelected } ?? store.options.first
     }
@@ -38,7 +42,7 @@ struct SubscriptionView: View {
                  */
 
                 ScrollView {
-                    VStack(spacing: 20) {
+                    VStack(spacing: 16) {
                         introduction(height: geometry.size.height)
                         Plans
                         Checkout
@@ -126,18 +130,6 @@ struct SubscriptionView: View {
     @ViewBuilder
     private func introduction(height: CGFloat) -> some View {
         VStack(spacing: 12) {
-            Image(.splashLogo)
-                .resizable()
-                .scaledToFit()
-                .frame(height: sizeText.isAccessibilitySize ? 100 : min(192, max(96, height * 0.21)))
-                .background {
-                    EllipticalGradient(colors: [theme.color.opacity(0.48), .clear], endRadiusFraction: 0.5)
-                        .scaleEffect(1.85)
-                }
-                .scaleEffect(isMotionReduced || hasAppeared ? 1 : 0.90)
-                .animation(.spring(duration: 0.48), value: hasAppeared)
-                .accessibilityHidden(true)
-
             let layout = sizeText.isAccessibilitySize
                 ? AnyLayout(VStackLayout(spacing: 9))
                 : AnyLayout(HStackLayout(spacing: 9))
@@ -156,19 +148,19 @@ struct SubscriptionView: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
 
-            VStack(alignment: .leading, spacing: 8) {
+            SubscriptionDemo(focus: focus, height: min(112, max(76, height * 0.13)))
+                .id(focus)
+
+            VStack(alignment: .leading, spacing: 6) {
                 if let suggestions {
                     Label(suggestions.volume.bytes > 0 ? "\(suggestions.volume.title) to review" : "^[\(suggestions.count) item](inflect: true) to review",
                           systemImage: "sparkles")
                         .font(.headline.bold())
-                    if let benefit = focus.benefits.first {
-                        Label(LocalizedStringKey(benefit.rawValue), systemImage: benefit.symbol)
-                    }
                     ForEach(suggestions.suggestions.prefix(1)) { suggestion in
                         Label("\(suggestion.kind.title) · \(suggestion.items.count)", systemImage: suggestion.kind.symbol)
                     }
                 } else {
-                    ForEach(focus.benefits, id: \.rawValue) { benefit in
+                    ForEach(focus.benefits.filter { $0 != highlightedBenefit }, id: \.rawValue) { benefit in
                         Label(LocalizedStringKey(benefit.rawValue), systemImage: benefit.symbol)
                     }
                 }
@@ -211,7 +203,8 @@ struct SubscriptionView: View {
                                 title: option.plan.title,
                                 price: option.price,
                                 badge: option.trial ?? option.savings.map { String(localized: "Save \($0)%") },
-                                isSelected: isSelected
+                                isSelected: isSelected,
+                                detail: option.savingsSummary
                             )
                         }
                         .buttonStyle(.plain)
@@ -233,6 +226,9 @@ struct SubscriptionView: View {
                     Label("Awaiting purchase approval", systemImage: "clock")
                         .font(.headline)
                 } else {
+                    if let trial = selected.trial {
+                        SubscriptionTimeline(trial: trial, price: selected.price)
+                    }
                     Button {
                         Task { await store.purchase(selected, using: purchase) }
                     } label: {

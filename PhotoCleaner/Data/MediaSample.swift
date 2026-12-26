@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import Photos
+import Vision
 
 nonisolated struct MediaSample: Codable {
 
@@ -83,6 +84,28 @@ nonisolated struct MediaSample: Codable {
      MARK: - Helpers
      */
 
+    static func getEyeStatus(_ face: VNFaceObservation) -> Eyes {
+        guard
+            let left = face.landmarks?.leftEye,
+            let right = face.landmarks?.rightEye
+        else { return .unknown }
+
+        let ratios = [left, right].compactMap { eye -> CGFloat? in
+            let horizontal = eye.normalizedPoints.map(\.x)
+            let vertical = eye.normalizedPoints.map(\.y)
+            let width = (horizontal.max() ?? 0) - (horizontal.min() ?? 0)
+            let height = (vertical.max() ?? 0) - (vertical.min() ?? 0)
+            return width > 0 ? height / width : nil
+        }
+        guard
+            ratios.count == 2
+        else { return .unknown }
+
+        if ratios.allSatisfy({ $0 < 0.16 }) { return .closed }
+        if ratios.allSatisfy({ $0 > 0.23 }) { return .open }
+        return .unknown
+    }
+
     // Only explain a comparative advantage actually measured for this group.
     func recommendation(comparedTo others: ArraySlice<Self>) -> String? {
         guard
@@ -111,6 +134,22 @@ nonisolated struct MediaSample: Codable {
             return "Balanced exposure"
         }
         return nil
+    }
+
+    static func getDominantHue(_ image: CGImage) -> PhotoHue? {
+        var pixels = [UInt8](repeating: 0, count: 32 * 32 * 4)
+        let rendered = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard
+                let context = CGContext(data: buffer.baseAddress, width: 32, height: 32, bitsPerComponent: 8,
+                                        bytesPerRow: 128, space: CGColorSpaceCreateDeviceRGB(),
+                                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
+            else { return false }
+
+            context.interpolationQuality = .medium
+            context.draw(image, in: CGRect(x: 0, y: 0, width: 32, height: 32))
+            return true
+        }
+        return rendered ? PhotoHue.detect(in: pixels) : nil
     }
 
     private static func grayPixels(_ image: CGImage, side: Int) -> [UInt8]? {

@@ -6,7 +6,14 @@ struct SettingsReviewPreferences: View {
      MARK: - Properties
      */
 
+    let section: SettingsDestination
+    @EnvironmentObject private var viewModel: SettingsViewModel
     @EnvironmentObject private var library: PhotosLibraryViewModel
+    @AppStorage(WidgetSnapshot.memoryKey) private var isMemoryWidgetEnabled = false
+    @AppStorage(AppPrivacy.reviewKey) private var isPrivateReview = false
+    @AppStorage(AppPrivacy.collectionKey) private var isCollectionLocked = false
+    @AppStorage("photoCleanerAskBeforeDeletingMarkedPhotos") private var shouldConfirmDelete = true
+    @AppStorage("swipeFilmstrip") private var isFilmstripEnabled = true
     @AppStorage("quickCleanCount") private var quickCleanCount = 20
     @AppStorage("dailyReviewGoal") private var dailyGoal = 20
     @AppStorage("swipeReversed") private var isSwipeReversed = false
@@ -20,12 +27,29 @@ struct SettingsReviewPreferences: View {
      */
 
     var body: some View {
+        switch section {
+        case .gestures: Gestures
+        case .progress: Progress
+        case .privacy: Privacy
+        case .statistics: Statistics
+        case .library: Library
+        default: EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private var Gestures: some View {
+        SwipePracticeCard()
         SettingsGlassGroup(title: "Swiping") {
             SettingsToggle(symbol: "arrow.left.arrow.right", color: .purple, title: "Reverse swipes",
                            detail: isSwipeReversed ? "Left to keep, right for trash." : "Right to keep, left for trash.",
                            isOn: $isSwipeReversed)
             SettingsDivider()
             SwipeControls()
+            SettingsDivider()
+            SettingsToggle(symbol: "film", color: .teal, title: "Decision filmstrip",
+                           detail: "See past decisions and upcoming photos under the current card.",
+                           isOn: $isFilmstripEnabled)
             SettingsDivider()
             Menu {
                 Picker("Haptics", selection: $haptic) {
@@ -41,10 +65,10 @@ struct SettingsReviewPreferences: View {
             countPicker("Quick Clean", symbol: "bolt.fill", color: .orange,
                         values: [10, 20, 30, 50], selection: $quickCleanCount)
         }
+    }
 
-        /*
-         */
-
+    @ViewBuilder
+    private var Progress: some View {
         SettingsGlassGroup(title: "Daily progress") {
             countPicker("Daily goal", symbol: "target", color: .pink,
                         values: [5, 10, 20, 30, 50, 100], selection: $dailyGoal)
@@ -52,16 +76,50 @@ struct SettingsReviewPreferences: View {
             SettingsDivider()
             SettingsReminder()
         }
+    }
 
+    @ViewBuilder
+    private var Library: some View {
+        SettingsGlassGroup(title: "Photos") {
+            SettingsToggle(symbol: "trash.fill", color: .orange, title: "Confirm deletion", isOn: $shouldConfirmDelete)
+            SettingsDivider()
+            SettingsToggle(symbol: "icloud.and.arrow.down.fill", color: .blue, title: "Scan iCloud originals",
+                           detail: "Allow scans to download missing originals. This can use mobile data and storage.",
+                           isOn: $library.isCloudScanEnabled)
+        }
+        ResourcePreferences()
+    }
+
+    @ViewBuilder
+    private var Privacy: some View {
         SettingsGlassGroup(title: "Privacy") {
             PrivacyControls()
+        }
+        SettingsGlassGroup(title: "Photos") {
+            Button(action: viewModel.openApplicationSettings) {
+                SettingsRow(symbol: "photo.on.rectangle.angled", color: .blue, title: "Photo access",
+                            value: viewModel.photoAccessTitle, accessory: "arrow.up.right")
+            }
+            SettingsDivider()
+            SettingsToggle(symbol: "photo.on.rectangle", color: .purple, title: "Photos in the Memories widget",
+                           detail: isPrivateReview || isCollectionLocked
+                            ? "Photos are hidden while Private review or the protected photo lock is on."
+                            : "Show a photo from this day on the Home Screen.",
+                           isOn: isPrivateReview || isCollectionLocked ? .constant(false) : $isMemoryWidgetEnabled)
+                .disabled(isPrivateReview || isCollectionLocked)
+                .onChange(of: isMemoryWidgetEnabled) { library.updateMemoryWidget() }
             SettingsDivider()
             NavigationLink {
                 TextSearchSettings()
             } label: {
                 SettingsRow(symbol: "text.viewfinder", color: .mint, title: "Search inside photos")
             }
-            SettingsDivider()
+        }
+    }
+
+    @ViewBuilder
+    private var Statistics: some View {
+        SettingsGlassGroup(title: "Privacy") {
             SettingsToggle(symbol: "chart.bar.fill", color: .teal, title: "Local usage stats",
                            detail: "Track feature use and milestones on this device. Turn off to erase.",
                            isOn: $isMetricsEnabled)

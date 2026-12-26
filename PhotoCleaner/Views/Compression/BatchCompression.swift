@@ -20,6 +20,7 @@ final class BatchCompression: ObservableObject {
     let items: [PhotoItem]
     @Published var preset = CompressionRecipe.Preset.balanced
     @Published var megabytes = 10
+    @Published var shouldKeepLocation = true
     @Published private(set) var results: [Result] = []
     @Published private(set) var isRunning = false
     @Published private(set) var isPaused = false
@@ -65,13 +66,24 @@ final class BatchCompression: ObservableObject {
      MARK: - Init
      */
 
-    init(items: [PhotoItem]) {
+    init(items: [PhotoItem], recipe: CompressionRecipe) {
         self.items = items
+        preset = recipe.preset
+        megabytes = recipe.megabytes
+        shouldKeepLocation = recipe.shouldKeepLocation
     }
 
     /*
      MARK: - Actions
      */
+
+    func saveDraft() {
+        CompressionDraft.save(
+            .batch,
+            items: Array(items.dropFirst(results.count)),
+            recipe: CompressionRecipe(preset: preset, megabytes: megabytes, shouldKeepLocation: shouldKeepLocation)
+        )
+    }
 
     func start(library: PhotosLibraryViewModel) {
         guard
@@ -82,7 +94,8 @@ final class BatchCompression: ObservableObject {
         activity.start(total: items.count, isCompression: true, processed: results.count)
         isRunning = true
         isPaused = false
-        let recipe = CompressionRecipe(preset: preset, megabytes: megabytes)
+        let recipe = CompressionRecipe(preset: preset, megabytes: megabytes, shouldKeepLocation: shouldKeepLocation)
+        saveDraft()
         task = Task {
             defer {
                 activity.finish(isPaused: isPaused && results.count < items.count)
@@ -91,6 +104,7 @@ final class BatchCompression: ObservableObject {
                 isPaused = false
                 fraction = 0
                 task = nil
+                saveDraft()
             }
             for item in items.dropFirst(results.count) {
                 if Task.isCancelled || isPaused { break }
@@ -106,13 +120,21 @@ final class BatchCompression: ObservableObject {
                         output.savings > 0
                     else { throw CompressionError.unsupported }
 
-                    let receipt = try await CompressionLibrary.save(output, for: item)
+                    // A termination in PhotoKit must never queue a possibly saved file twice.
+                    CompressionDraft.save(.batch, items: Array(items.dropFirst(results.count + 1)), recipe: recipe)
+                    let receipt = try await CompressionLibrary.save(output, for: item, shouldKeepLocation: recipe.shouldKeepLocation)
                     let message = receipt.isVerified ? String(localized: "Copy verified") : String(localized: "Check copy in Photos")
                     results.append(Result(item: item, receipt: receipt, savings: receipt.isVerified ? output.savings : 0, message: message))
                 } catch {
                     if Task.isCancelled { break }
+                    let code = (error as? PHPhotosError)?.code
+                    if code == .userCancelled { break }
+                    if code == .notEnoughSpace || CompressionError.isStorageFailure(error) {
+                        isPaused = true
+                        messageError = CompressionError.storage.localizedDescription
+                        break
+                    }
                     results.append(Result(item: item, receipt: nil, savings: 0, message: error.localizedDescription))
-                    if (error as? PHPhotosError)?.code == .userCancelled { break }
                 }
                 fraction = 0
                 secondsElapsed += max(0, Date.now.timeIntervalSince(start))

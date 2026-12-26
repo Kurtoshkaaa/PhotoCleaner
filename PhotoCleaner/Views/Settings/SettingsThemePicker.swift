@@ -7,72 +7,76 @@ struct SettingsThemePicker: View {
      */
 
     @Binding var theme: CleanerTheme
+    @Environment(\.dynamicTypeSize) private var sizeText
 
     /*
      MARK: - Body
      */
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                Title.fixedSize()
-                Spacer(minLength: 0)
-                Swatches
+        VStack(alignment: .leading, spacing: 10) {
+            let column = GridItem(.adaptive(minimum: sizeText.isAccessibilitySize ? 120 : 82), spacing: 8)
+            LazyVGrid(columns: [column], alignment: .leading, spacing: 10) {
+                ForEach(CleanerTheme.allCases) { choice in
+                    swatch(choice)
+                }
             }
 
-            VStack(alignment: .leading, spacing: 4) {
-                Title
-                Swatches.padding(.leading, SettingsSymbol.textInset)
+            if theme == .adaptive {
+                Label("Swipe and full-screen photos set the accent color.", systemImage: "eyedropper.halffull")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 8)
+        .padding(.vertical, 14)
         .sensoryFeedback(.selection, trigger: theme)
     }
 
     @ViewBuilder
-    private var Title: some View {
-        HStack(spacing: SettingsSymbol.spacing) {
-            SettingsSymbol(name: "paintpalette.fill", color: theme.color)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Theme")
-                Text(theme.name)
-                    .font(.footnote)
-                    .foregroundStyle(PhotoCleanerStyle.secondaryText)
+    private func swatch(_ choice: CleanerTheme) -> some View {
+        let isSelected = theme == choice
+        Button {
+            theme = choice
+        } label: {
+            VStack(spacing: 7) {
+                RoundedRectangle(cornerRadius: 16)
+                    .fill(LinearGradient(colors: colors(choice), startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(height: 48)
+                    .overlay {
+                        if isSelected {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.title2)
+                                .foregroundStyle(.white, .black.opacity(0.48))
+                        }
+                    }
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 16)
+                            .strokeBorder(.primary.opacity(isSelected ? 0.9 : 0.1), lineWidth: isSelected ? 2 : 1)
+                    }
+
+                Text(choice.name)
+                    .font(.caption.weight(isSelected ? .bold : .medium))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .contentShape(.rect)
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(choice.name)
+        .accessibilityIdentifier("theme-\(choice.rawValue)")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    @ViewBuilder
-    private var Swatches: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(44), spacing: 0), count: 4), spacing: 0) {
-            ForEach(CleanerTheme.allCases) { option in
-                let isSelected = theme == option
-                Button {
-                    theme = option
-                } label: {
-                    Circle()
-                        .fill(.linearGradient(colors: [option.light, option.color], startPoint: .topLeading, endPoint: .bottomTrailing))
-                        .frame(width: 29, height: 29)
-                        .overlay {
-                            if isSelected {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 14, weight: .heavy))
-                                    .foregroundStyle(.white)
-                                    .shadow(color: .black.opacity(0.35), radius: 1)
-                                Circle().stroke(.white, lineWidth: 2).padding(-4)
-                            }
-                        }
-                        .frame(width: 44, height: 44)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(option.name)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-            }
+    /*
+     MARK: - Helpers
+     */
+
+    private func colors(_ choice: CleanerTheme) -> [Color] {
+        switch choice {
+        case .pureBlack: [.black, Color(white: 0.16)]
+        case .adaptive: [.purple, .blue, .mint, .orange, .pink]
+        default: [choice.highlight, choice.color, choice.color.mix(with: .black, by: 0.36)]
         }
-        .frame(width: 176)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Theme")
     }
 }

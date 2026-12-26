@@ -38,6 +38,7 @@ struct SwipeCard: View {
     @AppStorage("swipeDown") private var down = SwipeShortcut.tomorrow
     let swipeAction: (SwipeSession.Decision) -> Void
 
+    @Environment(\.isPrivateReview) private var isPrivateReview
     @Environment(\.isPhotoGlassEnabled) private var isGlassEnabled
     @Environment(\.dynamicTypeSize) private var sizeText
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
@@ -103,11 +104,12 @@ struct SwipeCard: View {
             let width = geometry.size.width
             let offset = decision == nil ? (isVertical ? 0 : translation.width) : width * (movesRight ? 1.35 : -1.35)
 
-            PhotoImage(photo: photo, style: .card, accent: $accent, setReadyAction: setReadyAction)
+            PhotoImage(photo: photo, style: .card, accent: $accent, isPreloading: !isCurrent, setReadyAction: setReadyAction)
                 .background(PhotoCleanerStyle.background)
                 .overlay {
                     if
                         photo.isVideo,
+                        !isPrivateReview,
                         isCurrent
                     {
                         ClipPlayer(item: photo, frames: $frames, scrubFraction: scrubFraction).allowsHitTesting(false)
@@ -163,6 +165,7 @@ struct SwipeCard: View {
                     if
                         isCurrent,
                         !frames.isEmpty,
+                        !isPrivateReview,
                         !isFocused,
                         decision == nil,
                         translation == .zero
@@ -193,7 +196,7 @@ struct SwipeCard: View {
                         })
                 )
                 .onLongPressGesture { previewAction(true) }
-                .allowsHitTesting(isReady)
+                .allowsHitTesting(isReady && !isPrivateReview)
                 .accessibilityHidden(true)
 
             HStack {

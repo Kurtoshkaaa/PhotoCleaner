@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreLocation
 import Foundation
 import Photos
 import Synchronization
@@ -12,6 +13,7 @@ nonisolated struct CompressionReceipt: Sendable {
     let identifier: String
     let version: Date?
     let isVerified: Bool
+    let shouldKeepLocation: Bool
 }
 
 nonisolated enum CompressionLibrary {
@@ -29,6 +31,7 @@ nonisolated enum CompressionLibrary {
     static func preview(
         item: PhotoItem, recipe: CompressionRecipe, progressAction: @Sendable @escaping (Double) async -> Void
     ) async throws -> CompressionOutput {
+        try CompressionError.requireSpace(bytes: 1, available: StorageSnapshot.read()?.free)
         let original = try original(for: item)
         let manager = PHImageManager.default()
         if original.mediaType == .video {
@@ -85,19 +88,30 @@ nonisolated enum CompressionLibrary {
      */
 
     @concurrent
-    static func save(_ output: CompressionOutput, for item: PhotoItem) async throws -> CompressionReceipt {
+    static func save(_ output: CompressionOutput, for item: PhotoItem, shouldKeepLocation: Bool) async throws -> CompressionReceipt {
         let source = try original(for: item)
         guard
             output.savings > 0
         else { throw CompressionError.unsupported }
 
+        try CompressionError.requireSpace(bytes: output.bytesCompressed, available: StorageSnapshot.read()?.free)
+        let albums = getAlbums(for: source)
         let identifier = Mutex<String?>(nil)
+        try Task.checkCancellation()
         try await PHPhotoLibrary.shared().performChanges {
             let request = PHAssetCreationRequest.forAsset()
             request.creationDate = source.creationDate
-            request.location = source.location
+            request.location = shouldKeepLocation ? source.location : nil
+            request.isFavorite = source.isFavorite
             request.addResource(with: item.isVideo ? .video : .photo, fileURL: output.file, options: nil)
-            identifier.withLock { $0 = request.placeholderForCreatedAsset?.localIdentifier }
+            guard
+                let placeholder = request.placeholderForCreatedAsset
+            else { return }
+
+            identifier.withLock { $0 = placeholder.localIdentifier }
+            for album in albums {
+                PHAssetCollectionChangeRequest(for: album)?.addAssets([placeholder] as NSArray)
+            }
         }
 
         let saved = identifier.withLock { $0 }
@@ -109,12 +123,15 @@ nonisolated enum CompressionLibrary {
             copy.pixelWidth > 0,
             copy.pixelHeight > 0,
             !item.isVideo || abs(copy.duration - source.duration) < 0.5
-        else { return CompressionReceipt(identifier: saved ?? "", version: nil, isVerified: false) }
+        else {
+            return CompressionReceipt(identifier: saved ?? "", version: nil, isVerified: false, shouldKeepLocation: shouldKeepLocation)
+        }
 
         let bytes = try? await MediaScan.localSize(of: PhotoItem(asset: copy, bytes: nil))
         return CompressionReceipt(
             identifier: saved, version: copy.modificationDate,
-            isVerified: bytes == output.bytesCompressed
+            isVerified: bytes == output.bytesCompressed && verifyMetadata(source, copy: copy, shouldKeepLocation: shouldKeepLocation),
+            shouldKeepLocation: shouldKeepLocation
         )
     }
 
@@ -128,6 +145,7 @@ nonisolated enum CompressionLibrary {
 
         let source = try original(for: item)
         guard
+            !source.isFavorite,
             source.canPerform(.delete)
         else { throw CompressionError.protected }
 
@@ -136,7 +154,8 @@ nonisolated enum CompressionLibrary {
             receipt.identifier != item.id,
             let copy = asset(receipt.identifier),
             copy.modificationDate == receipt.version,
-            copy.mediaType == source.mediaType
+            copy.mediaType == source.mediaType,
+            verifyMetadata(source, copy: copy, shouldKeepLocation: receipt.shouldKeepLocation)
         else { throw CompressionError.verification }
 
         try await PHPhotoLibrary.shared().performChanges {
@@ -147,6 +166,41 @@ nonisolated enum CompressionLibrary {
     /*
      MARK: - Helpers
      */
+
+    private static func getAlbums(for asset: PHAsset) -> [PHAssetCollection] {
+        let memberships = PHAssetCollection.fetchAssetCollectionsContaining(asset, with: .album, options: nil)
+        return (0..<memberships.count).map { memberships.object(at: $0) }.filter {
+            $0.assetCollectionSubtype == .albumRegular && $0.canPerform(.addContent)
+        }
+    }
+
+    private static func verifyMetadata(_ source: PHAsset, copy: PHAsset, shouldKeepLocation: Bool) -> Bool {
+        // Limited access can hide album membership. Keep both in that case.
+        guard
+            PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized,
+            source.isFavorite == copy.isFavorite,
+            Set(getAlbums(for: source).map(\.localIdentifier)).isSubset(of: getAlbums(for: copy).map(\.localIdentifier))
+        else { return false }
+
+        if let date = source.creationDate {
+            guard
+                let dateCopy = copy.creationDate,
+                abs(dateCopy.timeIntervalSince(date)) <= 1
+            else { return false }
+
+        }
+        if
+            shouldKeepLocation,
+            let location = source.location
+        {
+            guard
+                let locationCopy = copy.location
+            else { return false }
+
+            return location.distance(from: locationCopy) <= 5
+        }
+        return copy.location == nil
+    }
 
     private static func original(for item: PhotoItem) throws -> PHAsset {
         guard

@@ -62,7 +62,7 @@ final class CompressionJob: ObservableObject {
         output = nil
     }
 
-    func save(_ item: PhotoItem) async {
+    func save(_ item: PhotoItem, shouldKeepLocation: Bool) async {
         guard
             !isSaving,
             receipt == nil,
@@ -72,7 +72,8 @@ final class CompressionJob: ObservableObject {
         isSaving = true
         defer { isSaving = false }
         do {
-            receipt = try await CompressionLibrary.save(output, for: item)
+            receipt = try await CompressionLibrary.save(output, for: item, shouldKeepLocation: shouldKeepLocation)
+            CompressionDraft.discard(.editor)
         } catch let error as PHPhotosError where error.code == .userCancelled {
             return
         } catch {

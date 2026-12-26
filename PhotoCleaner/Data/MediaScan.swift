@@ -213,10 +213,19 @@ nonisolated enum MediaScan {
                 try Task.checkCancellation()
                 record.sample = autoreleasepool { MediaSample(item: item, image: image) }
                 record.categories = autoreleasepool { PhotoInsights.classify(image, isScreenshot: item.isScreenshot) }
+                if let hue = MediaSample.getDominantHue(image) {
+                    record.categories?.append(hue.key)
+                }
                 record.analysisVersion = ScanResult.analysisVersionCurrent
             }
             try Task.checkCancellation()
-            if record.sample == nil || record.categories == nil { record.isUnavailable = true }
+            if
+                record.sample == nil ||
+                record.categories == nil ||
+                record.analysisVersion != ScanResult.analysisVersionCurrent
+            {
+                record.isUnavailable = true
+            }
         }
         return record
     }
@@ -242,24 +251,11 @@ nonisolated enum MediaScan {
         try? VNImageRequestHandler(cgImage: image).perform([request])
         var status = MediaSample.Eyes.unknown
         for face in request.results ?? [] {
-            guard
-                let left = face.landmarks?.leftEye,
-                let right = face.landmarks?.rightEye
-            else { continue }
-
-            let ratios = [left, right].compactMap { eye -> CGFloat? in
-                let horizontal = eye.normalizedPoints.map(\.x)
-                let vertical = eye.normalizedPoints.map(\.y)
-                let width = (horizontal.max() ?? 0) - (horizontal.min() ?? 0)
-                let height = (vertical.max() ?? 0) - (vertical.min() ?? 0)
-                return width > 0 ? height / width : nil
+            switch MediaSample.getEyeStatus(face) {
+            case .closed: return .closed
+            case .open: status = .open
+            case .unknown: continue
             }
-            guard
-                ratios.count == 2
-            else { continue }
-
-            if ratios.allSatisfy({ $0 < 0.16 }) { return .closed }
-            if ratios.allSatisfy({ $0 > 0.23 }) { status = .open }
         }
         return status
     }

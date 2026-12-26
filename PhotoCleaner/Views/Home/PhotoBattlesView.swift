@@ -13,6 +13,10 @@ struct PhotoBattlesView: View {
     @Environment(\.cleanerTheme) private var theme
     @State private var groups: [MediaSection]?
     @State private var revision = UUID()
+    @AppStorage(PhotoBattle.draftKey) private var draft = Data()
+    @State private var draftGroup: MediaSection?
+    @State private var selection: MediaSection?
+    @State private var shouldResume = false
 
     /*
      MARK: - Body
@@ -26,19 +30,25 @@ struct PhotoBattlesView: View {
                         if groups.isEmpty {
                             EmptyState
                         } else {
+                            if let draftGroup {
+                                Button("Resume battle", systemImage: "play.circle.fill") {
+                                    shouldResume = true
+                                    selection = draftGroup
+                                }
+                                .buttonStyle(PhotoActionStyle())
+                                .accessibilityIdentifier("battle-resume")
+                            }
                             Label("Choose a set, then tap your favorite in each pair.", systemImage: "hand.tap.fill")
                                 .font(.subheadline.weight(.medium))
                                 .foregroundStyle(.secondary)
                             ForEach(groups) { group in
-                                if let game = PhotoBattle(identifiers: group.items.map(\.id)) {
-                                    NavigationLink {
-                                        BattleMatch(group: group, game: game)
-                                            .id(group.items.map(\.id))
-                                    } label: {
-                                        cover(group)
-                                    }
-                                    .buttonStyle(.plain)
+                                Button {
+                                    shouldResume = false
+                                    selection = group
+                                } label: {
+                                    cover(group)
                                 }
+                                .buttonStyle(.plain)
                             }
                         }
                     } else {
@@ -50,15 +60,32 @@ struct PhotoBattlesView: View {
             .scrollBounceBehavior(.basedOnSize)
             .scrollIndicators(.hidden)
             .navigationTitle("Photo Battles")
+            .navigationDestination(isPresented: Binding(
+                get: { selection != nil },
+                set: { if !$0 { selection = nil } }
+            )) {
+                if
+                    let selection,
+                    let game = PhotoBattle(identifiers: selection.items.map(\.id))
+                {
+                    BattleMatch(group: selection, game: game, shouldResume: shouldResume)
+                }
+            }
             .background { PhotoCleanerBackground() }
             .toolbar { Button("Done") { dismiss() } }
+        }
+        .onChange(of: selection?.id) {
+            if selection == nil { revision = UUID() }
         }
         .onReceive(library.$catalog) { _ in revision = UUID() }
         .onReceive(library.$sessionRevision) { _ in revision = UUID() }
         .task(id: revision) {
             let result = await Self.getGroups(catalog: library.catalog, session: library.session, scope: scope,
                                               shouldProtectFavorites: library.isProtectingFavorites)
-            if !Task.isCancelled { groups = result }
+            if !Task.isCancelled {
+                groups = result
+                draftGroup = Self.getDraftGroup(draft, groups: result, catalog: library.catalog)
+            }
         }
     }
 
@@ -118,6 +145,21 @@ struct PhotoBattlesView: View {
      MARK: - Helpers
      */
 
+    private static func getDraftGroup(_ data: Data, groups: [MediaSection], catalog: MediaCatalog) -> MediaSection? {
+        let identifiers = PhotoBattle.getParticipants(data)
+        guard
+            let anchor = identifiers.first,
+            let position = catalog.positionsSimilar[anchor],
+            let matches = catalog.groups[.similar],
+            matches.indices.contains(position),
+            let group = groups.first(where: { $0.id == matches[position].id }),
+            Set(identifiers).isSubset(of: group.items.map(\.id))
+        else { return nil }
+
+        let result = MediaSection(id: group.id, title: group.title, items: identifiers.compactMap { catalog.byID[$0] })
+        return PhotoBattle.restore(data, versions: result.battleVersions) == nil ? nil : result
+    }
+
     @concurrent
     private static func getGroups(catalog: MediaCatalog, session: SwipeSession, scope: Set<String>?,
                                   shouldProtectFavorites: Bool) async -> [MediaSection] {
@@ -138,6 +180,10 @@ extension MediaSection {
     /*
      MARK: - Helpers
      */
+
+    nonisolated var battleVersions: [String: Date] {
+        Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0.asset.modificationDate ?? .distantPast) })
+    }
 
     nonisolated func getBattleGroup(catalog: MediaCatalog, session: SwipeSession, scope: Set<String>? = nil,
                                     shouldProtectFavorites: Bool, startingWith anchor: String? = nil) -> Self? {
@@ -171,12 +217,18 @@ struct BattleMatch: View {
     let group: MediaSection
     @State var game: PhotoBattle
     var closeAction: (() -> Void)?
+    var shouldResume = false
+    @AppStorage(PhotoBattle.draftKey) private var draft = Data()
+    @State private var shouldOfferResume = false
+    @State private var hasCheckedDraft = false
+    @State private var revisionSaved: Int?
     @EnvironmentObject private var library: PhotosLibraryViewModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.cleanerTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @AppStorage("swipeHaptic") private var haptic = SwipeHaptic.medium
     @State private var preview: PhotoItem?
+    @Environment(\.isPrivateReview) private var isPrivateReview
     @State private var comparison: BattlePair?
     @Namespace private var transitionPair
     @State private var idsReady = Set<String>()
@@ -191,24 +243,29 @@ struct BattleMatch: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 20) {
-                if game.isFinished {
-                    Finalists
+                if revisionSaved != nil {
+                    Result
                 } else {
-                    Round
+                    if game.isFinished {
+                        Finalists
+                    } else {
+                        Round
+                    }
+                    Button("Undo round", systemImage: "arrow.uturn.backward") {
+                        idsExtra.removeAll()
+                        game.undo()
+                        ProductMetrics.record(.undo)
+                    }
+                    .photoControlStyle().controlSize(.large)
+                    .disabled(!game.hasUndo || isSaving)
                 }
-                Button("Undo round", systemImage: "arrow.uturn.backward") {
-                    idsExtra.removeAll()
-                    game.undo()
-                    ProductMetrics.record(.undo)
-                }
-                .photoControlStyle().controlSize(.large)
-                .disabled(!game.hasUndo || isSaving)
             }
             .padding(18)
             .disabled(isSaving)
             .animation(isMotionReduced ? nil : .spring(duration: 0.36, bounce: 0.15), value: game.number)
             .sensoryFeedback(trigger: game.number) { _, _ in haptic.impact }
         }
+        .id(revisionSaved)
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
         .background { PhotoCleanerBackground() }
@@ -223,6 +280,13 @@ struct BattleMatch: View {
             }
         }
         .interactiveDismissDisabled(isSaving)
+        .onAppear(perform: checkDraft)
+        .onChange(of: game.number) { saveDraft() }
+        .onChange(of: idsExtra) { saveDraft() }
+        .alert("Resume battle?", isPresented: $shouldOfferResume) {
+            Button("Resume battle", action: restoreDraft)
+            Button("Start over") { draft = Data() }
+        }
         .task(id: isSaving) {
             if isSaving { await apply() }
         }
@@ -242,6 +306,29 @@ struct BattleMatch: View {
             Button("OK", role: .cancel) { finish() }
         } message: {
             Text("Check your selection again before adding these photos to Review.")
+        }
+    }
+
+    @ViewBuilder
+    private var Result: some View {
+        let keep = game.finalists.union(idsExtra)
+        SessionFinish(
+            title: "Battle complete", subtitle: group.title, symbol: "trophy.fill",
+            countKept: keep.count, countMarked: group.items.count - keep.count, total: group.items.count,
+            highlights: Array(group.items.filter { keep.contains($0.id) }.prefix(5))
+        )
+        Button("Done", action: finish).buttonStyle(PhotoActionStyle())
+        if
+            revisionSaved == library.sessionRevision,
+            library.session.lastSwipe == group.items.first?.id
+        {
+            Button("Undo group", systemImage: "arrow.uturn.backward") {
+                library.undo()
+                revisionSaved = nil
+                saveDraft()
+            }
+            .photoControlStyle().controlSize(.large)
+            .disabled(library.isFavoriting || library.isDeleting)
         }
     }
 
@@ -308,7 +395,10 @@ struct BattleMatch: View {
                 .clipShape(shape)
                 .overlay { shape.strokeBorder(isChampion ? theme.light : .white.opacity(0.25), lineWidth: isChampion ? 3 : 1) }
                 .overlay {
-                    if isReady {
+                    if
+                        isReady,
+                        !isPrivateReview
+                    {
                         Button { game.choose(photo.id, round: round) } label: {
                             Color.clear.contentShape(shape)
                         }
@@ -397,6 +487,42 @@ struct BattleMatch: View {
      MARK: - Actions
      */
 
+    private func checkDraft() {
+        guard
+            !hasCheckedDraft
+        else { return }
+
+        hasCheckedDraft = true
+        guard
+            let restored = PhotoBattle.restore(draft, versions: group.battleVersions),
+            restored.game.identifiers == game.identifiers
+        else { return }
+
+        if shouldResume {
+            restoreDraft()
+        } else {
+            shouldOfferResume = true
+        }
+    }
+
+    private func restoreDraft() {
+        guard
+            let restored = PhotoBattle.restore(draft, versions: group.battleVersions),
+            restored.game.identifiers == game.identifiers
+        else { return }
+
+        game = restored.game
+        idsExtra = restored.extras
+    }
+
+    private func saveDraft() {
+        guard
+            revisionSaved == nil
+        else { return }
+
+        draft = game.getDraft(versions: group.battleVersions, extras: idsExtra) ?? Data()
+    }
+
     private func finish() {
         if let closeAction {
             closeAction()
@@ -409,7 +535,7 @@ struct BattleMatch: View {
         defer { isSaving = false }
         let keep = game.finalists.union(idsExtra)
         let ids = Set(group.items.map(\.id))
-        let isUnchanged = await Self.arePhotosCurrent(group.items, shouldProtectFavorites: library.isProtectingFavorites)
+        let isUnchanged = await MediaSection.arePhotosCurrent(group.items, shouldProtectFavorites: library.isProtectingFavorites)
         if Task.isCancelled { return }
         guard
             isUnchanged,
@@ -436,12 +562,19 @@ struct BattleMatch: View {
             return
         }
 
-        library.showNotice(String(localized: "Group reviewed"))
-        finish()
+        draft = Data()
+        revisionSaved = library.sessionRevision
     }
+}
+
+extension MediaSection {
+
+    /*
+     MARK: - Validation
+     */
 
     @concurrent
-    private static func arePhotosCurrent(_ items: [PhotoItem], shouldProtectFavorites: Bool) async -> Bool {
+    static func arePhotosCurrent(_ items: [PhotoItem], shouldProtectFavorites: Bool) async -> Bool {
         let assets = PHAsset.fetchAssets(withLocalIdentifiers: items.map(\.id), options: nil)
         guard
             assets.count == items.count

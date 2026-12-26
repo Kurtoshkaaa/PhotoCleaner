@@ -18,6 +18,7 @@ struct ReviewView: View {
     @State private var safety: ReviewSafety?
     @State private var pending: ReviewSafety?
     @State private var isInspecting = false
+    @State private var isCheckingImpact = false
     @State private var isPostponing = false
 
     private var request: ReviewSafety.Request {
@@ -67,6 +68,7 @@ struct ReviewView: View {
                 let copies = Set(library.session.duplicateMatches?.keys.map { $0 } ?? [])
                 let sections = ReviewGroup.sections(items, copies: copies, bySize: isBySize)
                 ReviewOptions
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                 if items.isEmpty {
                     ContentUnavailableView("No files from this session", systemImage: "clock")
                 } else {
@@ -84,13 +86,24 @@ struct ReviewView: View {
                 return
             }
 
-            let check = await ReviewSafety.check(request, ids: ids, catalog: library.catalog, scan: library.scan)
+            let check = await ReviewSafety.check(request, ids: ids, catalog: library.catalog, scan: library.scan,
+                                                kept: library.session.idsKept, shouldProtect: library.isProtectingFavorites)
             if !Task.isCancelled { safety = check }
         }
         .onChange(of: request) {
+            isCheckingImpact = false
+            pending = nil
             isInspecting = false
             isPostponing = false
             isConfirmationPresented = false
+        }
+        .sheet(isPresented: $isCheckingImpact) {
+            if let current {
+                DeletionImpactView(safety: current) {
+                    isCheckingImpact = false
+                    deletePhotos()
+                }
+            }
         }
         .sheet(isPresented: $isPostponing) {
             ReviewDelayPicker(ids: idsSelected)
@@ -243,7 +256,9 @@ struct ReviewView: View {
         else { return }
 
         pending = current
-        if shouldConfirmDelete || !current.groups.isEmpty || isSessionOnly {
+        if current.ids.count > 1 {
+            isCheckingImpact = true
+        } else if shouldConfirmDelete || !current.groups.isEmpty || isSessionOnly {
             isConfirmationPresented = true
         } else {
             deletePhotos()

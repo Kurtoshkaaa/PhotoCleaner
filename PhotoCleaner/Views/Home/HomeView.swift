@@ -74,6 +74,25 @@ struct HomeView: View {
                                     NewLink
                                 }
                                 if !session.later.isEmpty { LaterCard() }
+                                if let challenge = library.challenge {
+                                    Button { tool = .challenge } label: {
+                                        HStack(spacing: 14) {
+                                            Image(systemName: challenge.symbol).font(.title2.bold())
+                                                .foregroundStyle(theme.light)
+                                            VStack(alignment: .leading, spacing: 4) {
+                                                Text("Daily challenge").font(.headline)
+                                                Text(challenge.title).font(.subheadline).foregroundStyle(.secondary)
+                                            }
+                                            Spacer()
+                                            Image(systemName: "chevron.right")
+                                        }
+                                        .multilineTextAlignment(.leading)
+                                        .padding(16)
+                                        .photoGlass(in: .rect(cornerRadius: 22), isInteractive: true)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityIdentifier("home-challenge")
+                                }
                                 PinnedRulesRow()
                             case .reports:
                                 ReportLink
@@ -161,6 +180,11 @@ struct HomeView: View {
     @ViewBuilder
     private func toolScreen(_ selection: HomeTool) -> some View {
         switch selection {
+        case .calendar: TimeMachineView()
+        case .best: ReverseSwipeView()
+        case .studio: ScreenshotStudioView()
+        case .scan: LibraryScanView()
+        case .challenge: DailyChallengeView()
         case .modes: SessionPicker()
         case .battle: PhotoBattlesView()
         case .rules: SavedRulesView()
@@ -225,22 +249,27 @@ struct HomeView: View {
 
     @ViewBuilder
     private var Greeting: some View {
-        HStack {
+        let layout = sizeText >= .accessibility3
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout())
+        layout {
             let hour = Calendar.current.component(.hour, from: .now)
             Label(hour < 6 || hour >= 18 ? "Good evening" : hour < 12 ? "Good morning" : "Good afternoon",
                   systemImage: hour < 6 || hour >= 18 ? "moon.stars.fill" : "sun.max.fill")
                 .font(.system(.headline, design: .rounded, weight: .bold))
                 .foregroundStyle(theme.light)
-            Spacer()
-            if library.photos.isEmpty || !blocks.contains(.actions) {
-                Button("All tools", systemImage: "square.grid.2x2.fill") { isShowingTools = true }
+            if sizeText < .accessibility3 { Spacer() }
+            HStack(spacing: 8) {
+                if library.photos.isEmpty || !blocks.contains(.actions) {
+                    Button("All tools", systemImage: "square.grid.2x2.fill") { isShowingTools = true }
+                        .labelStyle(.iconOnly)
+                        .photoControlStyle()
+                        .accessibilityIdentifier("home-tools")
+                }
+                Button("Customize Home", systemImage: "slider.horizontal.3") { isEditingHome = true }
                     .labelStyle(.iconOnly)
                     .photoControlStyle()
-                    .accessibilityIdentifier("home-tools")
             }
-            Button("Customize Home", systemImage: "slider.horizontal.3") { isEditingHome = true }
-                .labelStyle(.iconOnly)
-                .photoControlStyle()
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
     }
 

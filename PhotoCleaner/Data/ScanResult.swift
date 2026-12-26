@@ -26,7 +26,7 @@ nonisolated struct ScanResult: Codable {
     var sizes: [String: Int64] = [:]
     var versions: [String: Date] = [:]
     var unavailable = 0
-    static let analysisVersionCurrent = 3
+    static let analysisVersionCurrent = 4
     private var analysisVersion: Int?
     var isPartial = false
 

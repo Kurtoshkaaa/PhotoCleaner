@@ -14,6 +14,8 @@ struct LiveStillView: View {
     @State private var player: AVPlayer?
     @State private var copy: LiveStill.Copy?
     @State private var index: Int?
+    @State private var frameSelected: Data?
+    @Environment(\.cleanerTheme) private var theme
     @State private var message: String?
     @State private var isBusy = false
     @State private var isConfirming = false
@@ -28,32 +30,12 @@ struct LiveStillView: View {
             ScrollView {
                 VStack(spacing: 18) {
                     if let preview {
-                        VideoPlayer(player: player).aspectRatio(1.3, contentMode: .fit)
+                        VideoPlayer(player: player)
+                            .aspectRatio(1.3, contentMode: .fit)
+                            .privateMedia(photo: item)
                             .clipShape(.rect(cornerRadius: 26))
                         Text("Choose a still frame").font(.headline)
-                        ScrollView(.horizontal) {
-                            HStack {
-                                Button { index = nil } label: {
-                                    PhotoImage(photo: item, style: .thumbnail)
-                                        .frame(width: 70, height: 88)
-                                        .overlay(alignment: .bottom) { Image(systemName: "photo.fill").padding(6).background(.black.opacity(0.7), in: .circle) }
-                                        .clipShape(.rect(cornerRadius: 12))
-                                }
-                                .accessibilityLabel("Original photo")
-                                .opacity(index == nil ? 1 : 0.55)
-                                ForEach(preview.frames.indices, id: \.self) { position in
-                                    Button { select(position) } label: {
-                                        Image(decorative: preview.frames[position], scale: 1)
-                                            .resizable().scaledToFill().frame(width: 70, height: 88)
-                                            .clipShape(.rect(cornerRadius: 12))
-                                            .opacity(index == position ? 1 : 0.55)
-                                    }
-                                    .accessibilityLabel("Frame \(position + 1)")
-                                }
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        .disabled(copy != nil || isBusy)
+                        filmstrip(preview)
                         if let copy {
                             Label("Copy verified", systemImage: "checkmark.seal.fill")
                             LabeledContent("Potential savings", value: copy.savings.fileSizeTitle)
@@ -70,12 +52,24 @@ struct LiveStillView: View {
                                 }
                             }
                         } else {
-                            if index == nil {
-                                LabeledContent("Estimated savings", value: preview.estimate.fileSizeTitle)
-                            }
+                            if let frameSelected {
+                                let savings = max(0, preview.originalSize - Int64(frameSelected.count))
+                                LabeledContent("Estimated savings", value: savings.fileSizeTitle)
+                                Button("Save still") { save(preview, data: frameSelected) }.buttonStyle(PhotoActionStyle())
+                            } else { ProgressView() }
                             Text("Motion frames may have lower resolution. Saving a still keeps the original.")
                                 .font(.footnote).foregroundStyle(.secondary)
-                            Button("Save still") { save(preview) }.buttonStyle(PhotoActionStyle())
+                                .task(id: index) {
+                                    do {
+                                        let data = try await LiveStill.encode(preview, index: index)
+                                        if !Task.isCancelled { frameSelected = data }
+                                    } catch {
+                                        if !Task.isCancelled {
+                                            select(nil)
+                                            message = error.localizedDescription
+                                        }
+                                    }
+                                }
                         }
                         if isBusy { ProgressView() }
                     } else if isUnavailable {
@@ -84,8 +78,10 @@ struct LiveStillView: View {
                 }
                 .padding(18)
             }
+            .scrollIndicators(.hidden)
             .disabled(isBusy)
-            .navigationTitle("Live Photos")
+            .navigationTitle("Best frame")
+            .navigationBarTitleDisplayMode(.inline)
             .background { PhotoCleanerBackground() }
             .interactiveDismissDisabled(isBusy)
             .toolbar { Button("Done") { dismiss() }.disabled(isBusy) }
@@ -111,27 +107,84 @@ struct LiveStillView: View {
         }
     }
 
+    @ViewBuilder
+    private func filmstrip(_ preview: LiveStill.Preview) -> some View {
+        ScrollViewReader { reader in
+            VStack(spacing: 12) {
+                if let best = preview.indexBest {
+                    Button("Sharpest sample · \(best + 1)", systemImage: "sparkles") {
+                        select(best)
+                        reader.scrollTo(best, anchor: .center)
+                    }
+                    .photoControlStyle()
+                }
+                ScrollView(.horizontal) {
+                    HStack {
+                        Button { select(nil) } label: {
+                            PhotoImage(photo: item, style: .thumbnail)
+                                .frame(width: 70, height: 88)
+                                .overlay(alignment: .bottom) {
+                                    Image(systemName: "photo.fill").padding(6).background(.black.opacity(0.7), in: .circle)
+                                }
+                                .clipShape(.rect(cornerRadius: 12))
+                        }
+                        .accessibilityLabel("Original photo")
+                        .opacity(index == nil ? 1 : 0.55)
+                        ForEach(preview.frames.indices, id: \.self) { position in
+                            Button { select(position) } label: {
+                                Image(decorative: preview.frames[position], scale: 1)
+                                    .resizable().scaledToFill().frame(width: 70, height: 88)
+                                    .privateMedia(photo: item)
+                                    .clipShape(.rect(cornerRadius: 12))
+                                    .opacity(index == position ? 1 : 0.55)
+                                    .overlay {
+                                        if index == position {
+                                            RoundedRectangle(cornerRadius: 12).strokeBorder(theme.light, lineWidth: 3)
+                                        }
+                                    }
+                                    .overlay(alignment: .bottomTrailing) {
+                                        if preview.indexBest == position {
+                                            Image(systemName: "sparkles").font(.footnote)
+                                                .padding(6).background(.black.opacity(0.7), in: .circle).padding(4)
+                                        }
+                                    }
+                            }
+                            .id(position)
+                            .accessibilityLabel("Frame \(position + 1)")
+                            .accessibilityAddTraits(index == position ? .isSelected : [])
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+                .scrollIndicators(.hidden)
+            }
+            .disabled(copy != nil || isBusy)
+        }
+    }
+
     /*
      MARK: - Actions
      */
 
-    private func select(_ position: Int) {
+    private func select(_ position: Int?) {
+        if index != position { frameSelected = nil }
         index = position
         player?.pause()
         if
+            let position,
             let duration = player?.currentItem?.duration.seconds,
             duration.isFinite
         {
-            player?.seek(to: CMTime(seconds: duration * (Double(position) + 0.5) / 12, preferredTimescale: 600))
+            player?.seek(to: LiveStill.getTime(position, duration: duration), toleranceBefore: .zero, toleranceAfter: .zero)
         }
     }
 
-    private func save(_ preview: LiveStill.Preview) {
+    private func save(_ preview: LiveStill.Preview, data: Data) {
         isBusy = true
         Task {
             defer { isBusy = false }
             do {
-                copy = try await LiveStill.save(preview, index: index, item: item)
+                copy = try await LiveStill.save(preview, data: data, item: item)
                 library.refresh()
             } catch { message = error.localizedDescription }
         }

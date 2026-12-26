@@ -73,6 +73,7 @@ struct SubscriptionOption: Identifiable {
     let product: Product
     let trial: String?
     let savings: Int?
+    var savingsSummary: String? = nil
 
     var id: String { plan.id }
     var price: String { String(localized: "\(product.displayPrice)/\(plan.periodTitle)") }
@@ -94,6 +95,7 @@ struct SubscriptionOption: Identifiable {
             else { continue }
 
             var savings: Int?
+            var savingsSummary: String?
             if
                 plan == .yearly,
                 let monthly,
@@ -105,9 +107,14 @@ struct SubscriptionOption: Identifiable {
                 var rounded = Decimal.zero
                 NSDecimalRound(&rounded, &percent, 0, .down)
                 let value = NSDecimalNumber(decimal: rounded).intValue
-                if value > 0 { savings = value }
+                if value > 0 {
+                    savings = value
+                    let amount = (monthly.price * 12 - product.price).formatted(product.priceFormatStyle)
+                    savingsSummary = String(localized: "\(amount) less than 12 monthly payments")
+                }
             }
-            options.append(Self(plan: plan, product: product, trial: await getTrial(for: product), savings: savings))
+            options.append(Self(plan: plan, product: product, trial: await getTrial(for: product),
+                                savings: savings, savingsSummary: savingsSummary))
         }
         return options
     }

@@ -14,7 +14,10 @@ struct PhotoImage: View {
     let photo: PhotoItem
     let style: Style
     var accent: Binding<Color?>?
+    var isPreloading = false
     var setReadyAction: (Bool) -> Void = { _ in }
+    @Environment(\.cleanerTheme) private var theme
+    @Environment(\.isProtectionLocked) private var isProtectionLocked
 
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @State private var image: UIImage?
@@ -34,6 +37,7 @@ struct PhotoImage: View {
                 .overlay {
                     if let image {
                         fittedImage(image, size: size)
+                            .privateMedia(photo: photo)
                     } else if hasFailed {
                         if style == .thumbnail {
                             Image(systemName: "icloud.slash")
@@ -50,6 +54,15 @@ struct PhotoImage: View {
         }
         .onAppear(perform: loadImage)
         .onDisappear(perform: cancelRequest)
+        .onChange(of: isPreloading) {
+            if
+                !isPreloading,
+                image == nil
+            {
+                cancelRequest()
+                loadImage()
+            }
+        }
         .onChange(of: photo.id) {
             cancelRequest()
             loadImage()
@@ -91,9 +104,9 @@ struct PhotoImage: View {
         let options = PHImageRequestOptions()
         options.deliveryMode = .highQualityFormat
         options.resizeMode = .fast
-        options.isNetworkAccessAllowed = style != .thumbnail
+        options.isNetworkAccessAllowed = style != .thumbnail && !isPreloading
         let dimension: CGFloat = switch style {
-        case .thumbnail: 400
+        case .thumbnail: 400 * MediaBudget.thumbnailScale
         case .card: 1600
         case .preview: 3000
         }
@@ -121,7 +134,7 @@ struct PhotoImage: View {
                 }
                 setReadyAction(image != nil)
                 guard
-                    let accent,
+                    accent != nil || (theme == .adaptive && style == .preview && !isProtectionLocked),
                     let source = image?.cgImage
                 else { return }
 
@@ -130,7 +143,14 @@ struct PhotoImage: View {
                     request == identifier
                 else { return }
 
-                accent.wrappedValue = sampled
+                accent?.wrappedValue = sampled
+                if
+                    theme == .adaptive,
+                    style == .preview,
+                    !isProtectionLocked
+                {
+                    AdaptivePalette.shared.select(sampled)
+                }
             }
         }
     }

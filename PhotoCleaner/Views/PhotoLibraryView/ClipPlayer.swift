@@ -22,7 +22,7 @@ struct ClipPlayer: View {
     var body: some View {
         Group {
             if let player {
-                VideoPlayer(player: player).allowsHitTesting(false)
+                VideoPlayer(player: player).privateMedia(photo: item).allowsHitTesting(false)
             } else {
                 Color.clear
             }

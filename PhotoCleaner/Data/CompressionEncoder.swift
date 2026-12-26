@@ -27,10 +27,11 @@ nonisolated struct CompressionOutput: Sendable {
 }
 
 nonisolated enum CompressionError: LocalizedError {
-    case unavailable, unsupported, changed, verification, protected, limit
+    case unavailable, unsupported, changed, verification, protected, limit, storage
 
     var errorDescription: String? {
         switch self {
+        case .storage: String(localized: "Not enough space for the copy. Free some space and try again. The original is safe.")
         case .limit: String(localized: "Couldn’t fit the entire file under this limit. Try a larger size.")
         case .unavailable: String(localized: "Open the original in Photos to download it to this device, then try again.")
         case .unsupported: String(localized: "This file can’t be compressed with these settings. Try a different quality or file.")
@@ -38,6 +39,45 @@ nonisolated enum CompressionError: LocalizedError {
         case .verification: String(localized: "Couldn’t verify the saved copy in Photos. The original is safe.")
         case .protected: String(localized: "This original is protected. Both files will stay in Photos.")
         }
+    }
+
+    /*
+     MARK: - Helpers
+     */
+
+    static func requireSpace(bytes: Int64, available: Int64?) throws {
+        if
+            let available,
+            available < bytes
+        {
+            throw Self.storage
+        }
+    }
+
+    static func isStorageFailure(_ error: Error) -> Bool {
+        if case Self.storage = error { return true }
+        var current: NSError? = error as NSError
+        for _ in 0..<5 {
+            guard
+                let value = current
+            else { return false }
+
+            if
+                value.domain == NSCocoaErrorDomain,
+                value.code == NSFileWriteOutOfSpaceError
+            {
+                return true
+            }
+            if
+                value.domain == NSPOSIXErrorDomain,
+                value.code == Int(ENOSPC)
+            {
+                return true
+            }
+            if (value as? AVError)?.code == .diskFull { return true }
+            current = value.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return false
     }
 }
 
@@ -180,9 +220,14 @@ nonisolated enum CompressionEncoder {
                     await progressAction((Double(index) + fraction) / Double(presets.count))
                 }
                 await progressAction(1)
+                if Task.isCancelled {
+                    output.discard()
+                    throw CancellationError()
+                }
                 return output
             } catch {
                 try Task.checkCancellation()
+                if CompressionError.isStorageFailure(error) { throw CompressionError.storage }
                 guard
                     limit != nil
                 else { throw error }
@@ -201,6 +246,10 @@ nonisolated enum CompressionEncoder {
             session.supportedFileTypes.contains(.mp4)
         else { throw CompressionError.unsupported }
 
+        // Photos receives capture metadata explicitly. A shared export should not
+        // silently carry an embedded location from the input video.
+        session.metadata = []
+        session.metadataItemFilter = AVMetadataItemFilter.forSharing()
         session.audioMix = audioMix
         if let limit { session.fileLengthLimit = limit }
         let url = temporaryFile(extension: "mp4")

@@ -6,13 +6,22 @@ nonisolated struct PhotoBattle {
      MARK: - Properties
      */
 
-    private struct Round {
+    static let draftKey = "photoBattleDraft"
+
+    private struct Draft: Codable {
+        let participants: [String]
+        let versions: [String: Date]
+        let rounds: [Round]
+        let extras: Set<String>
+    }
+
+    private struct Round: Codable, Equatable {
         let incumbent: String
         let winner: String
         let shouldKeepBoth: Bool
     }
 
-    private let identifiers: [String]
+    let identifiers: [String]
     private var rounds: [Round] = []
 
     var hasUndo: Bool { !rounds.isEmpty }
@@ -69,5 +78,52 @@ nonisolated struct PhotoBattle {
 
     mutating func undo() {
         _ = rounds.popLast()
+    }
+
+    /*
+     MARK: - Drafts
+     */
+
+    func getDraft(versions: [String: Date], extras: Set<String>) -> Data? {
+        guard
+            hasUndo,
+            Set(versions.keys) == Set(identifiers)
+        else { return nil }
+
+        let draft = Draft(participants: identifiers, versions: versions, rounds: rounds, extras: extras)
+        return try? JSONEncoder().encode(draft)
+    }
+
+    static func getParticipants(_ data: Data) -> [String] {
+        (try? JSONDecoder().decode(Draft.self, from: data))?.participants ?? []
+    }
+
+    // Replay validated choices instead of decoding a game with unchecked indexes.
+    static func restore(_ data: Data, versions: [String: Date]) -> (game: Self, extras: Set<String>)? {
+        guard
+            let draft = try? JSONDecoder().decode(Draft.self, from: data),
+            let first = draft.participants.first,
+            versions[first] != nil,
+            versions == draft.versions,
+            Set(versions.keys) == Set(draft.participants),
+            !draft.rounds.isEmpty,
+            var game = PhotoBattle(identifiers: draft.participants),
+            draft.rounds.count <= game.count,
+            draft.extras.isSubset(of: draft.participants)
+        else { return nil }
+
+        for round in draft.rounds {
+            if round.shouldKeepBoth {
+                game.keepBoth(round: game.number)
+            } else {
+                game.choose(round.winner, round: game.number)
+            }
+        }
+        guard
+            game.rounds == draft.rounds,
+            game.isFinished || draft.extras.isEmpty
+        else { return nil }
+
+        return (game, draft.extras)
     }
 }

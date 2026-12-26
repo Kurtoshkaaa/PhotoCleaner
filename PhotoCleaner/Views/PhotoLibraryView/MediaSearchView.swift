@@ -8,7 +8,10 @@ struct MediaSearchView: View {
 
     @EnvironmentObject private var library: PhotosLibraryViewModel
     @EnvironmentObject private var navigation: RootViewModel
+    @AppStorage("searchFilterDraft") private var filters = Data()
     @State private var query = MediaQuery()
+    @State private var isPaletteOpen = false
+    @State private var hasRestoredFilters = false
     @State private var matches: [PhotoItem] = []
     @State private var isFiltering = false
     @State private var isRunning = false
@@ -71,6 +74,10 @@ struct MediaSearchView: View {
                 Categories
             }
 
+            if isPaletteOpen || query.hue != nil {
+                HuePalette(selection: $query.hue)
+            }
+
             Results
         }
         .scrollDismissesKeyboard(.interactively)
@@ -83,7 +90,24 @@ struct MediaSearchView: View {
             }
         }
         .sheet(isPresented: $isFiltering) { Filters }
+        .onAppear {
+            guard
+                !hasRestoredFilters
+            else { return }
+
+            hasRestoredFilters = true
+            if
+                let saved = try? JSONDecoder().decode(MediaQuery.self, from: filters),
+                saved.start <= saved.end
+            {
+                isPaletteOpen = saved.hue != nil
+                query = saved
+            }
+        }
         .onChange(of: query) {
+            var durable = query.applying(SearchPhrase(query.text))
+            durable.text = ""
+            filters = durable.hasFilters ? (try? JSONEncoder().encode(durable)) ?? Data() : Data()
             isRunning = true
             parsed = nil
             revision = UUID()
@@ -100,6 +124,17 @@ struct MediaSearchView: View {
     private var Categories: some View {
         ScrollView(.horizontal) {
             HStack {
+                Button("Find by color", systemImage: "paintpalette.fill") {
+                    if query.hue != nil {
+                        query.hue = nil
+                        isPaletteOpen = false
+                    } else {
+                        isPaletteOpen.toggle()
+                    }
+                }
+                .font(.subheadline.bold())
+                .padding(12).photoGlass(in: .capsule)
+                .accessibilityIdentifier("search-palette")
                 ForEach(CollectionKind.allCases) { kind in
                     let isSelected = query.category == kind
                     Button { query.category = isSelected ? nil : kind } label: {
@@ -113,12 +148,20 @@ struct MediaSearchView: View {
                 }
             }
         }
+        .scrollIndicators(.hidden)
     }
 
     @ViewBuilder
     private var Results: some View {
         if isRunning {
             LibrarySkeleton()
+        } else if
+            matches.isEmpty,
+            query.hue != nil,
+            library.scan == nil || library.scan?.isPartial == true
+        {
+            ContentUnavailableView("Find by color", systemImage: "paintpalette",
+                                   description: Text("Scan your photos on this device to see matches by color."))
         } else if matches.isEmpty {
             ContentUnavailableView {
                 DeckArtwork(symbol: "magnifyingglass")
@@ -186,6 +229,7 @@ struct MediaSearchView: View {
                 RuleFields(query: $query)
                 Button("Reset") { query = MediaQuery() }
             }
+            .scrollIndicators(.hidden)
             .scrollContentBackground(.hidden).background { PhotoCleanerBackground() }
             .navigationTitle("Filters")
             .toolbar { Button("Done") { isFiltering = false } }

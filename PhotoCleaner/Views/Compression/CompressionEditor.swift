@@ -14,7 +14,9 @@ struct CompressionEditor: View {
     @EnvironmentObject private var library: PhotosLibraryViewModel
     @StateObject private var job = CompressionJob()
     @State private var recipe = CompressionRecipe()
+    @State private var hasLoadedDraft = false
     @State private var player: AVPlayer?
+    @Environment(\.isProtectionLocked) private var isProtectionLocked
     @State private var isPlayingCopy = false
     @State private var isConfirmingDeletion = false
     @Environment(\.cleanerTheme) private var theme
@@ -26,6 +28,18 @@ struct CompressionEditor: View {
      */
 
     var body: some View {
+        if
+            isProtectionLocked,
+            library.isProtected(library.getItem(item.id) ?? item)
+        {
+            ProtectedMediaGate().background { PhotoCleanerBackground() }
+        } else {
+            Editor
+        }
+    }
+
+    @ViewBuilder
+    private var Editor: some View {
         ScrollView {
             VStack(spacing: 16) {
                 Preview
@@ -37,12 +51,14 @@ struct CompressionEditor: View {
                     savedCopy(receipt)
                 } else {
                     Options
+                    CompressionMetadata(shouldKeepLocation: $recipe.shouldKeepLocation)
+                        .disabled(job.isEncoding)
                     if job.isEncoding {
                         Button("Cancel", action: job.discard)
                             .photoControlStyle()
                     } else if let output = job.output {
                         Button("Save smaller copy", systemImage: "square.and.arrow.down") {
-                            Task { await job.save(item) }
+                            Task { await job.save(item, shouldKeepLocation: recipe.shouldKeepLocation) }
                         }
                         .buttonStyle(PhotoActionStyle())
                         .disabled(output.savings <= 0 || isMarked)
@@ -57,6 +73,7 @@ struct CompressionEditor: View {
                         }
                     } else {
                         Button("Preview compression", systemImage: "wand.and.stars") {
+                            CompressionDraft.save(.editor, items: [item], recipe: recipe)
                             job.start(item: item, recipe: recipe)
                         }
                         .buttonStyle(PhotoActionStyle())
@@ -86,7 +103,24 @@ struct CompressionEditor: View {
         .navigationTitle(item.isVideo ? String(localized: "Compress video") : String(localized: "Compress photo"))
         .navigationBarBackButtonHidden(job.isSaving)
         .interactiveDismissDisabled(job.isSaving)
-        .onChange(of: recipe) { job.discard() }
+        .onAppear {
+            guard
+                !hasLoadedDraft
+            else { return }
+
+            hasLoadedDraft = true
+            if
+                let draft = CompressionDraft.load(.editor),
+                draft.records.first?.id == item.id,
+                draft.records.first?.version == item.asset.modificationDate
+            {
+                recipe = draft.recipe
+            }
+        }
+        .onChange(of: recipe) { _, value in
+            job.discard()
+            CompressionDraft.save(.editor, items: [item], recipe: value)
+        }
         .onDisappear { job.discard() }
         .alert("Compression", isPresented: Binding(
             get: { job.messageError != nil },
@@ -98,6 +132,7 @@ struct CompressionEditor: View {
         }
         .sheet(isPresented: $isPlayingCopy, onDismiss: { player = nil }) {
             VideoPlayer(player: player)
+                .privateMedia(photo: item)
                 .onAppear { player?.play() }
                 .onDisappear { player?.pause() }
         }
@@ -107,6 +142,7 @@ struct CompressionEditor: View {
     private var Preview: some View {
         if let output = job.output {
             CompressionComparison(output: output)
+                .privateMedia(photo: item)
             if item.isVideo {
                 Button("Play compressed video", systemImage: "play.fill") {
                     player = AVPlayer(url: output.file)
@@ -248,6 +284,7 @@ struct CompressionEditor: View {
 
         if
             receipt.isVerified,
+            !item.isFavorite,
             !library.isProtected(item),
             markedIdentifiers(receipt).isEmpty
         {

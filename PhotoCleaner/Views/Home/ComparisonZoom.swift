@@ -14,6 +14,13 @@ nonisolated struct ComparisonZoom {
      MARK: - Actions
      */
 
+    static func focused(on area: CGRect) -> Self {
+        var result = Self()
+        result.scale = min(5, max(2, 0.55 / max(0.01, max(area.width, area.height))))
+        result.center = CGPoint(x: area.midX, y: area.midY)
+        return result
+    }
+
     func zoomed(by factor: CGFloat, around anchor: CGPoint, image: CGSize, in pane: CGSize) -> Self {
         var result = self
         result.scale = min(5, max(1, scale * factor))
@@ -39,10 +46,11 @@ nonisolated struct ComparisonZoom {
      MARK: - Helpers
      */
 
-    func getOffset(image: CGSize, in pane: CGSize) -> CGSize {
+    func getOffset(image: CGSize, in pane: CGSize, correction: CGSize = .zero) -> CGSize {
         let size = getSize(image: image, in: pane)
         return getClampedOffset(
-            CGSize(width: (0.5 - center.x) * size.width, height: (0.5 - center.y) * size.height),
+            CGSize(width: (0.5 - center.x - correction.width) * size.width,
+                   height: (0.5 - center.y - correction.height) * size.height),
             size: size, in: pane
         )
     }

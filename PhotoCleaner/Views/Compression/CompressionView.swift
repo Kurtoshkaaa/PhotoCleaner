@@ -18,6 +18,10 @@ struct CompressionView: View {
     @State private var isSelectingBatch = false
     @State private var idsBatch = Set<String>()
     @State private var isBatchPresented = false
+    @State private var batchRecipe = CompressionRecipe()
+    @State private var drafts: [CompressionDraft] = []
+    @State private var draftPending: CompressionDraft?
+    @State private var isStale = false
 
     private var items: [PhotoItem] {
         let collection = library.catalog.collections[kind, default: []]
@@ -34,6 +38,11 @@ struct CompressionView: View {
             ScrollView {
                 VStack(spacing: 18) {
                     Introduction
+                    if !isSelectingBatch {
+                        ForEach(drafts, id: \.kind) { draft in
+                            resumeCard(draft)
+                        }
+                    }
 
                     /*
                      */
@@ -98,8 +107,11 @@ struct CompressionView: View {
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button(isSelectingBatch ? "Cancel" : "Batch") {
+                        if isSelectingBatch { CompressionDraft.discard(.batch) }
                         idsBatch.removeAll()
+                        batchRecipe = CompressionRecipe()
                         isSelectingBatch.toggle()
+                        loadDrafts()
                     }
                     .accessibilityIdentifier("compression-batch")
                 }
@@ -114,11 +126,37 @@ struct CompressionView: View {
                     .padding()
                 }
             }
+            .onAppear(perform: loadDrafts)
+            .onChange(of: idsBatch) {
+                guard
+                    isSelectingBatch,
+                    !isBatchPresented
+                else { return }
+
+                CompressionDraft.save(.batch, items: idsBatch.compactMap(library.getItem), recipe: batchRecipe)
+            }
+            .disabled(draftPending != nil)
+            .task(id: draftPending) {
+                guard
+                    let draftPending
+                else { return }
+
+                let valid = await draftPending.validate(library.catalog.byID, excluding: library.session.idsMarked)
+                guard
+                    !Task.isCancelled
+                else { return }
+
+                restore(draftPending, using: valid)
+            }
+            .alert("Some files changed or are unavailable. Only unchanged files can be restored.", isPresented: $isStale) {
+                Button("OK", role: .cancel) {}
+            }
             .sheet(isPresented: $isBatchPresented, onDismiss: {
                 idsBatch.removeAll()
                 isSelectingBatch = false
+                loadDrafts()
             }) {
-                BatchCompressionView(items: library.photos.filter { idsBatch.contains($0.id) })
+                BatchCompressionView(items: library.photos.filter { idsBatch.contains($0.id) }, recipe: batchRecipe)
             }
             .navigationDestination(isPresented: $isEditing) {
                 if let itemSelected {
@@ -126,6 +164,34 @@ struct CompressionView: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private func resumeCard(_ draft: CompressionDraft) -> some View {
+        HStack(spacing: 14) {
+            Button {
+                draftPending = draft
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(draft.kind == .batch ? "Resume batch" : "Resume compression", systemImage: "clock.arrow.circlepath")
+                        .font(.headline)
+                    Text("\(draft.recipe.preset.title) · \(draft.records.count)")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            Button("Discard draft", systemImage: "xmark") {
+                CompressionDraft.discard(draft.kind)
+                loadDrafts()
+            }
+            .labelStyle(.iconOnly)
+            .controlSize(.large)
+            .photoControlStyle()
+        }
+        .padding(16)
+        .photoGlass(in: .rect(cornerRadius: 22))
     }
 
     @ViewBuilder
@@ -145,6 +211,45 @@ struct CompressionView: View {
             in: .rect(cornerRadius: 24)
         )
     }
+
+    /*
+     MARK: - Actions
+     */
+
+    private func loadDrafts() {
+        drafts = CompressionDraft.Kind.allCases.compactMap(CompressionDraft.load)
+    }
+
+    private func restore(_ draft: CompressionDraft, using valid: [PhotoItem]) {
+        draftPending = nil
+        let current = valid.filter { item in
+            guard
+                let latest = library.getItem(item.id),
+                latest.asset.modificationDate == item.asset.modificationDate
+            else { return false }
+
+            return !library.session.idsMarked.contains(item.id)
+        }
+        guard
+            let first = current.first
+        else {
+            isStale = true
+            CompressionDraft.discard(draft.kind)
+            loadDrafts()
+            return
+        }
+
+        kind = first.isVideo ? .videos : .photos
+        if draft.kind == .batch {
+            isStale = current.count != draft.records.count
+            batchRecipe = draft.recipe
+            idsBatch = Set(current.map(\.id))
+            isSelectingBatch = true
+        } else {
+            itemSelected = first
+            isEditing = true
+        }
+    }
 }
 
 private struct CompressionThumbnail: View {
@@ -160,7 +265,6 @@ private struct CompressionThumbnail: View {
 
     private var protectionTitle: String? {
         if item.isLive { return String(localized: "Live") }
-        if item.isFavorite { return String(localized: "Favorite") }
         return canCompress == false ? String(localized: "Protected") : nil
     }
 
@@ -185,6 +289,12 @@ private struct CompressionThumbnail: View {
                         .padding(6)
                         .background(.black.opacity(0.72), in: .capsule)
                         .padding(6)
+                    } else if item.isFavorite {
+                        Image(systemName: "heart.fill")
+                            .padding(8)
+                            .background(.black.opacity(0.65), in: .circle)
+                            .padding(6)
+                            .accessibilityLabel("Favorite")
                     } else if let title = item.bytes?.fileSizeTitle ?? (item.isVideo ? item.durationTitle : nil) {
                         Text(title)
                             .font(.caption.bold())
@@ -208,6 +318,6 @@ private struct CompressionThumbnail: View {
         .accessibilityLabel(item.isVideo
                              ? String(localized: "Video from \(item.dateTitle), \(item.detailTitle)")
                              : String(localized: "Photo from \(item.dateTitle), \(item.detailTitle)"))
-        .accessibilityValue(protectionTitle ?? "")
+        .accessibilityValue(protectionTitle ?? (item.isFavorite ? String(localized: "Favorite") : ""))
     }
 }

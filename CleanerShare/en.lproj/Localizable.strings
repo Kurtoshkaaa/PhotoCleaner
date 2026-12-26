@@ -38,3 +38,4 @@
 "Custom size" = "Custom size";
 "Quality adapts to fit. We check the final size before sharing or saving." = "Quality adapts to fit. We check the final size before sharing or saving.";
 "Couldn’t fit the entire file under this limit. Try a larger size." = "Couldn’t fit the entire file under this limit. Try a larger size.";
+"Not enough space for the copy. Free some space and try again. The original is safe." = "Not enough space for the copy. Free some space and try again. The original is safe.";

@@ -30,6 +30,10 @@ struct TextSearchSettings: View {
                     if isBuilding {
                         ProgressView(value: Double(processed), total: Double(max(1, total)))
                         Text("\(processed) of \(total) analyzed")
+                        if library.isAnalysisConstrained {
+                            Text("Waiting for more power or a cooler device. Scanning will resume automatically.")
+                                .font(.footnote)
+                        }
                         Button("Pause") { isBuilding = false }
                     } else {
                         Button("Index local photos", systemImage: "text.viewfinder") {
@@ -49,6 +53,7 @@ struct TextSearchSettings: View {
                 }
             }
         }
+        .scrollIndicators(.hidden)
         .scrollContentBackground(.hidden)
         .background { PhotoCleanerBackground() }
         .navigationTitle("Search inside photos")
@@ -69,9 +74,12 @@ struct TextSearchSettings: View {
 
             let items = library.photos.filter { !$0.isVideo }
             total = items.count
+            await library.waitForAnalysisBudget()
+            if Task.isCancelled { return }
             await PhotoTextIndex.shared.build(items) { position, count in
                 processed = position
                 indexed = count
+                if position < total { await library.waitForAnalysisBudget() }
             }
             if !Task.isCancelled { isBuilding = false }
         }

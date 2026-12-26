@@ -105,6 +105,16 @@ actor MediaScanCache {
         }
     }
 
+    func getSize() -> Int64 {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: file.path)
+        return (attributes?[.size] as? NSNumber)?.int64Value ?? 0
+    }
+
+    func clearCompleted() -> Int64 {
+        if active == nil { clear() }
+        return getSize()
+    }
+
     func clear() {
         active = nil
         try? FileManager.default.removeItem(at: file)

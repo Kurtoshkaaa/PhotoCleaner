@@ -10,11 +10,13 @@ struct ScreenshotAssistant: View {
     private enum Editor: Identifiable {
         case contact(String)
         case event(Date)
+        case studio
 
         var id: Int {
             switch self {
             case .contact: 0
             case .event: 1
+            case .studio: 2
             }
         }
     }
@@ -40,6 +42,10 @@ struct ScreenshotAssistant: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
+                    if item.isScreenshot {
+                        Button("Smart crop & stitch", systemImage: "crop") { editor = .studio }
+                            .buttonStyle(PhotoActionStyle())
+                    }
                     if let result {
                         if
                             result.text.isEmpty,
@@ -93,6 +99,7 @@ struct ScreenshotAssistant: View {
                 switch editor {
                 case let .contact(number): PhotoContactEditor(phone: number) { self.editor = nil }
                 case let .event(date): PhotoEventEditor(date: date) { self.editor = nil }
+                case .studio: ScreenshotStudioView(initial: item)
                 }
             }
             .alert("Open link?", isPresented: Binding(get: { link != nil }, set: { if !$0 { link = nil } }), presenting: link) { url in

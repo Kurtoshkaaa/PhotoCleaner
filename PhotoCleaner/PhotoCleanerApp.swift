@@ -62,7 +62,7 @@ struct PhotoCleanerApp: App {
                 if
                     url.scheme == "photocleaner-kurto",
                     let route = url.host,
-                    ["quick", "daily", "storage", "week", "memories", "streak", "new", "battle", "rules", "compress"].contains(route)
+                    ["quick", "calendar", "challenge", "daily", "storage", "week", "memories", "streak", "new", "battle", "rules", "compress"].contains(route)
                 {
                     UserDefaults.standard.set(route, forKey: "widgetRoute")
                 }

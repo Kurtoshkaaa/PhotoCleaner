@@ -958,3 +958,138 @@
 
 "Resolution may decrease at this size." = "При таком лимите разрешение может снизиться.";
 "Automatic JPEG quality" = "Автоподбор качества JPEG";
+
+"Keep location in Photos" = "Сохранять геометку в «Фото»";
+"Copies keep the capture date, favorite status and editable personal albums. Favorite originals always stay in Photos." = "Дата съёмки, отметка «Избранное» и доступные для изменения личные альбомы сохранятся. Оригиналы из избранного останутся в «Фото».";
+"Limited access hides some albums. Both versions will stay in Photos." = "При ограниченном доступе видны не все альбомы. Обе версии останутся в «Фото».";
+"Some files changed or are unavailable. Only unchanged files can be restored." = "Часть файлов изменилась или недоступна. Восстановить можно только неизменённые файлы.";
+"Resume batch" = "Продолжить сжатие группы";
+"Resume compression" = "Продолжить сжатие";
+"Discard draft" = "Сбросить черновик";
+
+"Current photo" = "Текущий кадр";
+"Upcoming photo" = "Следующий кадр";
+"Earlier decisions" = "Предыдущие решения";
+"Decision filmstrip" = "Лента решений";
+
+"Oldest unfinished month" = "Самый ранний месяц с непросмотренными фото";
+"Library scan" = "Анализ медиатеки";
+"Daily challenge" = "Задание дня";
+
+"Pending review · %@" = "В корзине до проверки · %@";
+"Removed today · %@" = "Удалено за сегодня · %@";
+
+"Best frame" = "Лучший кадр";
+"Sharpest sample · %lld" = "Самый резкий кадр · %lld";
+
+"Find by color" = "Поиск по цвету";
+"Red" = "Красный";
+"Orange" = "Оранжевый";
+"Yellow" = "Жёлтый";
+"Green" = "Зелёный";
+"Cyan" = "Голубой";
+"Blue" = "Синий";
+"Black & white" = "Чёрно-белые";
+
+"Find copies, re-encoded clips and excerpts on this device. Scores compare sampled frames. Check both videos for different scenes and sound." = "Поиск копий, перекодированных роликов и фрагментов на устройстве. Сходство оценивается по отдельным кадрам. Сравните сцены и звук в обоих видео.";
+"Possible excerpt" = "Возможный фрагмент";
+"%@ visual match" = "Сходство кадров — %@";
+"Size difference" = "Разница в размере";
+"Duration difference" = "Разница в длине";
+"Play matching scenes" = "Сравнить похожие сцены";
+"Starts at %@" = "Начало с %@";
+
+"Keep the best" = "Оставить лучшее";
+"Choose at least two unreviewed photos. Favorites, protected and postponed items are skipped." = "Нужно хотя бы два непросмотренных фото. Избранные, защищённые и отложенные снимки пропускаются.";
+"Check the rest" = "Проверить остальные";
+"Tap your keepers" = "Отметьте лучшие кадры";
+"Tap any photo to keep it too. The others go to Review only after you confirm." = "Нажмите на фото, чтобы тоже оставить его. Остальные попадут в корзину только после подтверждения.";
+"Favorites, protected and postponed photos stay out of this set." = "Здесь нет избранных, защищённых и отложенных фото.";
+"%lld selected · %lld remaining" = "Выбрано %lld · Осталось %lld";
+"Nothing is deleted from Photos." = "Из приложения «Фото» ничего не удаляется.";
+"Undo group" = "Отменить разбор группы";
+
+"Staying in these groups" = "Останутся в этих группах";
+"Items removed from albums" = "Сколько уйдёт из альбомов";
+"What will remain" = "Что останется";
+"Accessible items left" = "Останется среди доступных файлов";
+"Protected · %lld" = "Под защитой · %lld";
+
+"Resources" = "Ресурсы";
+"Pause scans to save battery" = "Приостанавливать анализ для экономии заряда";
+"Pauses in Low Power Mode or below 15% when unplugged. Scans always pause if the device gets hot." = "Пауза при энергосбережении или заряде ниже 15% без подключения к сети. При перегреве анализ всегда приостанавливается.";
+"Analysis cache" = "Кэш анализа";
+"Clearing the cache keeps photos, completed results and decisions. The next scan may take longer." = "Фото, готовые результаты и ваши решения сохранятся. Следующий анализ может занять больше времени.";
+"Clear analysis cache" = "Очистить кэш анализа";
+"Clear analysis cache?" = "Очистить кэш анализа?";
+"Finish the scan before clearing the cache." = "Перед очисткой кэша завершите анализ.";
+
+"Screenshot studio" = "Студия скриншотов";
+"Couldn’t prepare this image. Try fewer screenshots or adjust the edges." = "Не удалось подготовить изображение. Выберите меньше скриншотов или измените границы.";
+"Smart crop" = "Умная обрезка";
+"Smart crop & stitch" = "Обрезать и склеить";
+"Stitch screenshots" = "Склейка скриншотов";
+"Stitch screenshots · %lld" = "Склеить скриншоты · %lld";
+"Pick one screenshot to crop or up to six to join. Tap in reading order or sort by capture time." = "Выберите один скриншот для обрезки или до шести для склейки. Нажимайте по порядку или отсортируйте по времени.";
+"Oldest first" = "Сначала старые";
+"Matched joins · %lld / %lld" = "Найдено стыков · %1$lld / %2$lld";
+"Check the edges before saving. Large images may be resized. Originals stay in Photos." = "Проверьте границы перед сохранением. Крупные изображения могут уменьшиться. Оригиналы останутся в «Фото».";
+"Review originals · %lld" = "Проверить оригиналы · %lld";
+"Move originals to Review?" = "Переместить оригиналы на проверку?";
+"Protected photos and favorites stay untouched. Nothing is deleted from Photos." = "Защищённые фото и избранное останутся на месте. Из «Фото» ничего не удалится.";
+"Suggest crop" = "Подобрать границы";
+"Top edge" = "Сверху";
+"Bottom edge" = "Снизу";
+"Side margins" = "По бокам";
+
+"Resume battle" = "Продолжить дуэль";
+"Resume battle?" = "Продолжить дуэль?";
+"Battle complete" = "Дуэль завершена";
+
+"Waiting for more power or a cooler device. Scanning will resume automatically." = "Анализ продолжится автоматически, когда устройство остынет или выйдет из режима экономии заряда.";
+"Review available results" = "Посмотреть готовые результаты";
+
+"Forest" = "Лес";
+"Pure Black" = "Глубокий чёрный";
+"Adaptive" = "По фото";
+"On" = "Вкл.";
+"Private review" = "Приватный просмотр";
+"Hold a photo to reveal it. Widget previews and Live Activities stay private." = "Удерживайте фото, чтобы его увидеть. В виджетах и Live Activities подробности будут скрыты.";
+"Lock protected photos" = "Блокировка защищённых фото";
+"Verify your identity to view protected photos and videos. They lock again when you leave the app." = "Для просмотра защищённых фото и видео подтвердите личность. При выходе из приложения они снова скроются.";
+"Hold to reveal" = "Удерживайте, чтобы увидеть";
+"Swipes & gestures" = "Свайпы и жесты";
+"Goals & reminders" = "Цели и напоминания";
+"Library & storage" = "Медиатека и хранилище";
+"Privacy & access" = "Приватность и доступ";
+"Personalization" = "Персонализация";
+"Search settings" = "Поиск по настройкам";
+"Glass intensity" = "Интенсивность стекла";
+"Swipe and full-screen photos set the accent color." = "Цвет оформления подстраивается под снимок при свайпах и просмотре на весь экран.";
+"Match theme" = "Подобрать под тему";
+"See past decisions and upcoming photos under the current card." = "Под карточкой видны прошлые решения и следующие фото.";
+"Photos are hidden while Private review or the protected photo lock is on." = "Снимки скрыты, пока включён приватный просмотр или заблокированы защищённые фото.";
+"Notifications" = "Уведомления";
+"After the trial" = "После пробного периода";
+"%@ less than 12 monthly payments" = "На %@ дешевле 12 ежемесячных платежей";
+"PhotoCleaner Pro is active" = "Подписка PhotoCleaner Pro активна";
+
+"Not enough space for the copy. Free some space and try again. The original is safe." = "Недостаточно места для копии. Освободите место и повторите попытку. Оригинал в безопасности.";
+
+"Smart compare" = "Умное сравнение";
+"Compare face %lld" = "Сравнить лицо %lld";
+"Tap a pair to zoom in on both photos. Faces are paired by position. Eye and focus estimates can be wrong." = "Нажмите на пару, чтобы увеличить оба кадра. Сопоставление идёт по положению лица. Оценка резкости и положения век может быть неточной.";
+"Local previews are unavailable. Compare the photos manually." = "Миниатюры недоступны на устройстве. Сравните снимки вручную.";
+"Possible blur" = "Возможна размытость";
+"Softer focus" = "Меньше резкости";
+"Similar sharpness" = "Похожая резкость";
+"Bright scene" = "Яркое освещение";
+"Faces detected · %lld" = "Лиц в кадре · %lld";
+"Eyes may be closed · %lld" = "Возможно, закрыты глаза · %lld";
+"Eyes unclear" = "Глаза плохо видны";
+"Eyes may be closed" = "Возможно, глаза закрыты";
+
+"Scan your photos on this device to see matches by color." = "Для поиска по цвету запустите анализ фото на этом устройстве.";
+
+"Staying in Photos" = "Останутся в «Фото»";
+"Selected for deletion" = "Выбрано для удаления";

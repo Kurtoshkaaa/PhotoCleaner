@@ -43,6 +43,13 @@ struct ComparisonChecks {
         precondition(abs(clamped.width - 30) < 0.001 && abs(clamped.height + 110) < 0.001)
         let reset = panned.zoomed(by: 0.1, around: .zero, image: portrait, in: pane)
         precondition(reset.scale == 1 && reset.getOffset(image: landscape, in: pane) == .zero)
+        let face = CGRect(x: 0.3, y: 0.4, width: 0.1, height: 0.1)
+        let focus = ComparisonZoom.focused(on: face)
+        precondition(focus.scale == 5)
+        let aligned = focus.getOffset(image: portrait, in: pane)
+        let second = focus.getOffset(image: portrait, in: pane, correction: CGSize(width: 0.05, height: -0.1))
+        precondition(abs(aligned.width - 82.5) < 0.01 && abs(aligned.height - 55) < 0.01)
+        precondition(abs(second.width - 55) < 0.01 && abs(second.height - 165) < 0.01)
         print("Comparison checks passed")
     }
 }

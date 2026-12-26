@@ -34,6 +34,7 @@ struct SolidDock: View {
                     }
                 }
         }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .padding(6)
         .background(.background, in: .capsule)
         .shadow(color: .black.opacity(0.16), radius: 12)

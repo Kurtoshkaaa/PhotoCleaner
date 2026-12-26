@@ -26,11 +26,15 @@ struct VideoMatchesView: View {
             ScrollView {
                 LazyVStack(spacing: 16) {
                     Label("Compare videos", systemImage: "film.stack.fill").font(.title2.bold())
-                    Text("Compare local videos by file contents and three frames. Similar clips can have different sound and scenes. Check both before deciding.")
+                    Text("Find copies, re-encoded clips and excerpts on this device. Scores compare sampled frames. Check both videos for different scenes and sound.")
                         .font(.subheadline).foregroundStyle(.secondary)
                     if isRunning {
                         ProgressView(value: Double(processed), total: Double(max(1, videos.count)))
                         Text("\(processed) of \(videos.count) analyzed")
+                        if library.isAnalysisConstrained {
+                            Text("Waiting for more power or a cooler device. Scanning will resume automatically.")
+                                .font(.footnote)
+                        }
                         Button("Cancel") { isRunning = false }.photoControlStyle()
                     } else {
                         Button(hasFinished ? "Rescan" : "Scan on device") { isRunning = true }
@@ -51,7 +55,9 @@ struct VideoMatchesView: View {
                                 }
                                 VStack(alignment: .leading) {
                                     Text(LocalizedStringKey(pair.kind.rawValue)).font(.headline)
-                                    Text(pair.second.item.detailTitle).font(.caption)
+                                    Text("\(pair.scoreTitle) visual match").font(.subheadline.bold())
+                                    Text(verbatim: pair.first.item.durationTitle + " · " + pair.second.item.durationTitle)
+                                        .font(.caption).monospacedDigit()
                                 }
                                 Spacer()
                                 Image(systemName: "chevron.right")
@@ -63,6 +69,7 @@ struct VideoMatchesView: View {
                 }
                 .padding(20)
             }
+            .scrollIndicators(.hidden)
             .background { PhotoCleanerBackground() }
             .toolbar { Button("Done") { dismiss() } }
             .task(id: isRunning) {
@@ -74,9 +81,12 @@ struct VideoMatchesView: View {
                 hasFinished = false
                 processed = 0
                 skipped = 0
+                await library.waitForAnalysisBudget()
+                if Task.isCancelled { return }
                 let result = await VideoComparison.find(videos) { count, unavailable in
                     processed = count
                     skipped = unavailable
+                    if count < videos.count { await library.waitForAnalysisBudget() }
                 }
                 if !Task.isCancelled {
                     pairs = result

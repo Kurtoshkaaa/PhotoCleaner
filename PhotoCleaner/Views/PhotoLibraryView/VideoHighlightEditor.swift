@@ -44,6 +44,7 @@ struct VideoHighlightEditor: View {
                     if let player {
                         VideoPlayer(player: player)
                             .aspectRatio(1.55, contentMode: .fit)
+                            .privateMedia(photo: item)
                             .clipShape(.rect(cornerRadius: 24))
 
                         if !frames.isEmpty {
@@ -105,6 +106,7 @@ struct VideoHighlightEditor: View {
     @ViewBuilder
     private var Timeline: some View {
         VideoFilmstrip(frames: frames) { seek(duration * $0) }
+            .privateMedia(photo: item)
             .overlay {
                 GeometryReader { geometry in
                     let scale = geometry.size.width / duration

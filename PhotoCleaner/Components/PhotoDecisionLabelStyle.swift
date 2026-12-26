@@ -13,8 +13,10 @@ struct PhotoDecisionLabelStyle: LabelStyle {
                 configuration.title
             }
             configuration.title
+                .font(.system(.headline, design: .rounded, weight: .bold))
                 .lineLimit(1)
-                .minimumScaleFactor(0.5)
+                .minimumScaleFactor(0.4)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
     }
 }

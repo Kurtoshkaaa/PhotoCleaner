@@ -14,6 +14,7 @@ struct CompressionChecks {
 
     static func main() async throws {
         checkEligibility()
+        try checkStorage()
         precondition(CompressionRecipe(preset: .balanced).byteLimit == nil)
         precondition(CompressionRecipe(preset: .target, megabytes: 0).byteLimit == nil)
         precondition(CompressionRecipe(preset: .target, megabytes: Int.max).byteLimit == nil)
@@ -62,6 +63,50 @@ struct CompressionChecks {
         } catch is CancellationError {
             print("Cancellation received")
         }
+
+        // Exercise the race where a cancel arrives after export but before
+        // returning its temporary URL to the caller.
+        let before = try temporaryOutputs()
+        let interrupted = Task {
+            try await CompressionEncoder.video(
+                asset: original, bytesOriginal: Int64(size), recipe: CompressionRecipe(preset: .compact)
+            ) { progress in
+                if progress == 1 {
+                    withUnsafeCurrentTask { $0?.cancel() }
+                }
+            }
+        }
+        do {
+            let output = try await interrupted.value
+            output.discard()
+            preconditionFailure("Interrupted export was delivered")
+        } catch is CancellationError {
+            let after = try temporaryOutputs()
+            precondition(after.subtracting(before).isEmpty)
+            print("Late video cancellation discarded temporary output")
+        }
+    }
+
+    private static func temporaryOutputs() throws -> Set<String> {
+        let names = try FileManager.default.contentsOfDirectory(atPath: URL.temporaryDirectory.path)
+        return Set(names.filter { $0.hasPrefix("PhotoCleaner-") && $0.hasSuffix(".mp4") })
+    }
+
+    private static func checkStorage() throws {
+        try CompressionError.requireSpace(bytes: 42, available: 42)
+        try CompressionError.requireSpace(bytes: 42, available: nil)
+        do {
+            try CompressionError.requireSpace(bytes: 42, available: 41)
+            preconditionFailure("Accepted a copy larger than the free space")
+        } catch CompressionError.storage {}
+
+        let disk = NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC))
+        let nested = NSError(domain: "Export", code: 1, userInfo: [NSUnderlyingErrorKey: disk])
+        precondition(CompressionError.isStorageFailure(nested))
+        precondition(CompressionError.isStorageFailure(CocoaError(.fileWriteOutOfSpace)))
+        precondition(CompressionError.isStorageFailure(AVError(.diskFull)))
+        precondition(!CompressionError.isStorageFailure(CocoaError(.fileWriteNoPermission)))
+        print("Storage checks passed for known size, unknown capacity, Cocoa, AVFoundation and nested ENOSPC")
     }
 
     private static func checkEligibility() {

@@ -9,7 +9,6 @@ nonisolated enum CompressionEligibility {
 
     static func allows(_ asset: PHAsset) -> Bool {
         guard
-            !asset.isFavorite,
             asset.burstIdentifier == nil
         else { return false }
 

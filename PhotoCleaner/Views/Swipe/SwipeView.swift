@@ -12,6 +12,11 @@ struct SwipeView: View {
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverEnabled
 
+    @Environment(\.isPrivateReview) private var isPrivateReview
+    @Environment(\.scenePhase) private var phase
+    @AppStorage("swipeFilmstrip") private var isFilmstripEnabled = true
+    @State private var previewNext: PhotoItem?
+    @State private var countPreloaded = MediaBudget.preloadCount
     @AppStorage("swipeReach") private var reach = SwipeReach.middle
     @AppStorage("swipeReversed") private var isReversed = false
     @AppStorage("swipeHaptic") private var haptic = SwipeHaptic.medium
@@ -65,6 +70,7 @@ struct SwipeView: View {
             !isChoosingSession,
             !library.isFavoriting,
             photoPreview == nil,
+            previewNext == nil,
             itemCompression == nil,
             groupBattle == nil,
             itemAlbum == nil,
@@ -79,6 +85,8 @@ struct SwipeView: View {
 
     private var photoAccent: Color? {
         guard
+            !isPrivateReview,
+            theme != .pureBlack,
             let identifier = session.idsVisible.first
         else { return nil }
 
@@ -192,8 +200,14 @@ struct SwipeView: View {
                  */
 
                 if !isFocused && !sizeText.isAccessibilitySize {
-                    RecentDecisions(item: $recentItem)
-                        .disabled(decision != nil || undoOrigin != nil)
+                    Group {
+                        if isFilmstripEnabled {
+                            SwipeFilmstrip(decision: $recentItem) { previewNext = $0 }
+                        } else {
+                            RecentDecisions(item: $recentItem)
+                        }
+                    }
+                    .disabled(decision != nil || undoOrigin != nil || isTimerPaused)
                 }
 
                 if !isFocused { decisions(for: photo) }
@@ -202,6 +216,25 @@ struct SwipeView: View {
             }
         }
         .statusBarHidden(isFocused)
+        .onChange(of: photoAccent, initial: true) {
+            if theme == .adaptive { AdaptivePalette.shared.select(photoAccent) }
+        }
+        .onChange(of: phase, initial: true) {
+            countPreloaded = phase == .active ? MediaBudget.preloadCount : 0
+        }
+        .onReceive(NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification)) { _ in
+            if phase == .active { countPreloaded = MediaBudget.preloadCount }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
+            if phase == .active { countPreloaded = MediaBudget.preloadCount }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIDevice.batteryLevelDidChangeNotification)) { _ in
+            if phase == .active { countPreloaded = MediaBudget.preloadCount }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            countPreloaded = 0
+        }
+        .fullScreenCover(item: $previewNext) { PhotoPreview(photo: $0, isInspecting: true) }
         .task(id: canHideControls && !areControlsHidden && canRunTimer) {
             guard
                 canHideControls,
@@ -241,6 +274,7 @@ struct SwipeView: View {
         }
         .onChange(of: session.batch?.timerID) { isTimerPaused = false }
         .onChange(of: session.idsVisible.first) {
+            if phase == .active { countPreloaded = MediaBudget.preloadCount }
             feedback = nil
             if session.idsVisible.isEmpty { isFocusMode = false }
         }
@@ -296,7 +330,10 @@ struct SwipeView: View {
 
     @ViewBuilder
     private var CardStack: some View {
-        let photos = library.photosVisible
+        let next = session.idsUpcoming
+        let isReady = next.first.map(idsReady.contains) ?? false
+        let depth = isReady ? countPreloaded : min(1, countPreloaded)
+        let photos = next.prefix(1 + depth).compactMap(library.getItem)
         ZStack {
             ForEach(Array(photos.enumerated()), id: \.element.id) { index, item in
                 let isCurrent = item.id == photos.first?.id
@@ -463,7 +500,7 @@ struct SwipeView: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.5)
                         .accessibilityLabel("\(session.countReviewed) of \(session.ids.count) reviewed")
-                } else if !sizeText.isAccessibilitySize {
+                } else if !sizeText.isAccessibilitySize && !isFilmstripEnabled {
                     UpcomingPhotos
                 }
 
@@ -511,6 +548,9 @@ struct SwipeView: View {
                 }
                 Button(isFocused ? "Exit cinema mode" : "Cinema mode", systemImage: "viewfinder", action: toggleFocus)
                     .accessibilityIdentifier("swipe-cinema")
+                if !isFocused {
+                    Toggle("Decision filmstrip", systemImage: "film", isOn: $isFilmstripEnabled)
+                }
                 if isFocused {
                     Button("View full photo", systemImage: "arrow.up.left.and.arrow.down.right") {
                         isZoomed = false
@@ -610,6 +650,7 @@ struct SwipeView: View {
             .photoControlStyle()
             .buttonBorderShape(.circle)
             .controlSize(.extraLarge)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .disabled(!session.canUndo)
             .scaleEffect(isMotionReduced ? 1 : 1 + min(undoDistance / 350, 0.2))
             .simultaneousGesture(DragGesture(minimumDistance: 12)
@@ -623,34 +664,25 @@ struct SwipeView: View {
     private var SessionSummary: some View {
         ScrollView {
             VStack(spacing: 18) {
-                Image(.onboardingImageStep3)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: 218)
-                    .scaleEffect(isMotionReduced || isSummaryVisible ? 1 : 0.78)
-                    .animation(.spring(duration: 0.48), value: isSummaryVisible)
-                    .accessibilityHidden(true)
-
-                Text(session.title)
-                    .font(.headline)
-                    .foregroundStyle(theme.light)
-
-                Text(session.isTimeUp ? "Time’s up!" : session.ids.isEmpty ? "Nothing to swipe" : "All caught up!")
-                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
-
                 if session.ids.isEmpty {
+                    DeckArtwork(symbol: "photo.stack")
+                    Text("Nothing to swipe")
+                        .font(.system(.title, design: .rounded, weight: .bold))
                     Text("Try another collection. Protected favorites stay out of swipe sessions.")
                         .foregroundStyle(.secondary)
                 } else {
-                    VStack(spacing: 6) {
-                        Text("\(session.countReviewed) reviewed").font(.headline)
-                        Text("\(session.countKept) kept · \(session.countMarked) in trash")
-                        if !session.idsMarked.isEmpty {
-                            Text("Total in Review · \(library.volumeMarked.title)")
-                                .foregroundStyle(theme.light)
-                        }
-                    }
-                    .foregroundStyle(.secondary)
+                    let kept = session.getRecentDecisions(limit: 5, onlyKept: true).compactMap(library.getItem)
+                    SessionFinish(
+                        title: session.isTimeUp ? "Time’s up!" : "All caught up!",
+                        subtitle: session.title,
+                        symbol: session.timeRemaining != nil ? "timer" : session.isQuick ? "bolt.fill" : "checkmark",
+                        countKept: session.countKept,
+                        countMarked: session.countMarked,
+                        total: session.ids.count,
+                        highlights: kept
+                    )
+                    .scaleEffect(isMotionReduced || isSummaryVisible ? 1 : 0.92)
+                    .animation(isMotionReduced ? nil : .spring(duration: 0.45), value: isSummaryVisible)
                 }
 
                 if

@@ -6,6 +6,8 @@ enum AppPrivacy {
 
     static let lockKey = "cleanerLockEnabled"
     static let veilKey = "cleanerHideInSwitcher"
+    static let reviewKey = "cleanerPrivateReview"
+    static let collectionKey = "cleanerLockProtected"
 
     static func authenticate(_ context: LAContext) async -> Bool {
         guard
@@ -25,6 +27,8 @@ struct PrivacyControls: View {
 
     @AppStorage(AppPrivacy.lockKey) private var isLocked = false
     @AppStorage(AppPrivacy.veilKey) private var isPrivate = false
+    @AppStorage(AppPrivacy.reviewKey) private var isReviewPrivate = false
+    @AppStorage(AppPrivacy.collectionKey) private var isCollectionLocked = false
     @State private var isVerifying = false
     @State private var hasFailed = false
 
@@ -33,9 +37,19 @@ struct PrivacyControls: View {
      */
 
     var body: some View {
+        SettingsToggle(symbol: "eye.slash", color: .purple, title: "Private review",
+                       detail: "Hold a photo to reveal it. Widget previews and Live Activities stay private.",
+                       isOn: $isReviewPrivate)
+            .accessibilityIdentifier("settings-private-review")
+        SettingsDivider()
+        SettingsToggle(symbol: "lock.rectangle.stack.fill", color: .blue, title: "Lock protected photos",
+                       detail: "Verify your identity to view protected photos and videos. They lock again when you leave the app.",
+                       isOn: Binding(get: { isCollectionLocked }, set: { changeLock($0, isCollection: true) }))
+            .disabled(isVerifying)
+        SettingsDivider()
         SettingsToggle(symbol: "faceid", color: .green, title: "App lock",
                        detail: "Use Face ID, Touch ID or your device passcode when you return.",
-                       isOn: Binding(get: { isLocked }, set: changeLock))
+                       isOn: Binding(get: { isLocked }, set: { changeLock($0, isCollection: false) }))
             .disabled(isVerifying)
             .alert("Unable to verify identity", isPresented: $hasFailed) {
                 Button("OK", role: .cancel) {}
@@ -45,15 +59,15 @@ struct PrivacyControls: View {
         SettingsDivider()
         SettingsToggle(symbol: "eye.slash.fill", color: .indigo, title: "Hide in app switcher",
                        detail: "Blur the preview when you leave PhotoCleaner.",
-                       isOn: isLocked ? .constant(true) : $isPrivate)
-            .disabled(isLocked)
+                       isOn: isLocked || isCollectionLocked || isReviewPrivate ? .constant(true) : $isPrivate)
+            .disabled(isLocked || isCollectionLocked || isReviewPrivate)
     }
 
     /*
      MARK: - Actions
      */
 
-    private func changeLock(_ enabled: Bool) {
+    private func changeLock(_ enabled: Bool, isCollection: Bool) {
         guard
             !isVerifying
         else { return }
@@ -62,7 +76,12 @@ struct PrivacyControls: View {
         Task {
             defer { isVerifying = false }
             if await AppPrivacy.authenticate(LAContext()) {
-                isLocked = enabled
+                if isCollection {
+                    ProtectedMediaAccess.shared.lock()
+                    isCollectionLocked = enabled
+                } else {
+                    isLocked = enabled
+                }
             } else {
                 hasFailed = true
             }
@@ -147,6 +166,8 @@ struct SwitcherPrivacy: ViewModifier {
 
     @AppStorage(AppPrivacy.lockKey) private var isLocked = false
     @AppStorage(AppPrivacy.veilKey) private var isPrivate = false
+    @AppStorage(AppPrivacy.reviewKey) private var isReviewPrivate = false
+    @AppStorage(AppPrivacy.collectionKey) private var isCollectionLocked = false
     @State private var covers: [String: UIWindow] = [:]
 
     /*
@@ -157,7 +178,7 @@ struct SwitcherPrivacy: ViewModifier {
         content
             .onReceive(NotificationCenter.default.publisher(for: UIScene.willDeactivateNotification)) { notification in
                 guard
-                    isLocked || isPrivate,
+                    isLocked || isPrivate || isReviewPrivate || isCollectionLocked,
                     let scene = notification.object as? UIWindowScene,
                     covers[scene.session.persistentIdentifier] == nil
                 else { return }

@@ -16,7 +16,8 @@ struct PhotosLibraryView: View {
         case videos = "Videos"
     }
 
-    @State private var grouping = Grouping.all
+    @AppStorage("libraryGrouping") private var grouping = Grouping.all
+    @State private var isCalendarPresented = false
     @AppStorage("galleryColumns") private var density = 3
     @State private var jumpTarget: String?
     @State private var isSelecting = false
@@ -64,14 +65,18 @@ struct PhotosLibraryView: View {
                 if items.isEmpty {
                     ContentUnavailableView("No videos yet", systemImage: "video")
                 } else {
-                    PhotoGrid(photos: items, sections: sections, isSelecting: isSelecting, isLibrary: true, jumpTarget: $jumpTarget, idsSelected: $idsSelected)
-                        .id(grouping)
+                    PhotoGrid(
+                        photos: items, sections: sections, isSelecting: isSelecting, isLibrary: true,
+                        positionKey: "gridPosition." + grouping.rawValue, jumpTarget: $jumpTarget, idsSelected: $idsSelected
+                    )
+                    .id(grouping)
                 }
                 if isSelecting {
                     SelectionBar
                 }
             }
         }
+        .sheet(isPresented: $isCalendarPresented) { TimeMachineView() }
         .onReceive(library.$photos) { photos in
             if isSelecting {
                 idsSelected.formIntersection(photos.map(\.id))
@@ -85,6 +90,11 @@ struct PhotosLibraryView: View {
             Text("\(idsSelected.count) selected")
         } else {
             HStack {
+                Button("Time Machine", systemImage: "calendar.badge.clock") { isCalendarPresented = true }
+                    .labelStyle(.iconOnly)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+                    .accessibilityIdentifier("library-calendar")
                 Menu {
                     Picker("Show", selection: $grouping) {
                         ForEach(Grouping.allCases, id: \.self) { option in

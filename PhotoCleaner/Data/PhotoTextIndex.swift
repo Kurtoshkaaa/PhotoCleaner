@@ -89,7 +89,7 @@ actor PhotoTextIndex {
         entries.removeAll()
     }
 
-    func build(_ items: [PhotoItem], updateAction: @MainActor @Sendable (Int, Int) -> Void) async {
+    func build(_ items: [PhotoItem], updateAction: @MainActor @Sendable (Int, Int) async -> Void) async {
         let token = UUID()
         generation = token
         var indexed = 0

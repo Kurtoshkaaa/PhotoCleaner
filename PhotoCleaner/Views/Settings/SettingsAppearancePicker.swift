@@ -7,7 +7,7 @@ struct SettingsAppearancePicker: View {
      */
 
     @AppStorage(CleanerAppearance.key) private var appearance = CleanerAppearance.dark
-    @Environment(\.cleanerTheme) private var theme
+    @AppStorage(CleanerTheme.key) private var theme = CleanerTheme.purple
     @Environment(\.dynamicTypeSize) private var sizeText
 
     /*
@@ -17,8 +17,14 @@ struct SettingsAppearancePicker: View {
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: sizeText.isAccessibilitySize ? 200 : 136), spacing: 10)], spacing: 10) {
             ForEach(CleanerAppearance.allCases, id: \.self) { mode in
-                let isSelected = mode == appearance
+                let isSelected = mode == (theme == .pureBlack ? .midnight : appearance)
                 Button {
+                    if
+                        theme == .pureBlack,
+                        mode != .midnight
+                    {
+                        theme = .graphite
+                    }
                     appearance = mode
                 } label: {
                     VStack(alignment: .leading, spacing: 8) {

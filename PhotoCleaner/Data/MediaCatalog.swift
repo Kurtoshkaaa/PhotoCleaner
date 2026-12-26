@@ -103,6 +103,7 @@ nonisolated struct MediaCatalog {
 
     private(set) var idsRecent: [String] = []
     private(set) var idsProtected = Set<String>()
+    private(set) var palette = [PhotoHue: Set<String>]()
     private(set) var idsImportant = Set<String>()
     private(set) var byID: [String: PhotoItem] = [:]
     private(set) var volumes: [CollectionKind: MediaVolume] = [:]
@@ -261,6 +262,9 @@ nonisolated struct MediaCatalog {
 
     private mutating func applyMatches(_ scan: ScanResult) {
         idsImportant = scan.idsImportant
+        for hue in PhotoHue.allCases {
+            palette[hue] = Set(scan.categories?[hue.key] ?? [])
+        }
         if PhotoProtection.load().isDocumentEnabled { idsProtected.formUnion(idsImportant) }
         for kind in CollectionKind.insights {
             let ids = scan.categories?[kind.rawValue] ?? []

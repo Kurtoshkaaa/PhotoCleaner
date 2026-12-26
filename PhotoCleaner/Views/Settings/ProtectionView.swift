@@ -8,6 +8,7 @@ struct ProtectionView: View {
 
     @EnvironmentObject private var library: PhotosLibraryViewModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.isProtectionLocked) private var isProtectionLocked
     @State private var rules = PhotoProtection.load()
     @State private var shouldProtectFavorites = true
 
@@ -16,6 +17,15 @@ struct ProtectionView: View {
      */
 
     var body: some View {
+        if isProtectionLocked {
+            ProtectedMediaGate().background { PhotoCleanerBackground() }
+        } else {
+            Preferences
+        }
+    }
+
+    @ViewBuilder
+    private var Preferences: some View {
         Form {
             Section {
                 Toggle("Favorites", isOn: $shouldProtectFavorites)

@@ -38,3 +38,4 @@
 "Custom size" = "Свой размер";
 "Quality adapts to fit. We check the final size before sharing or saving." = "Качество подберём автоматически. Проверим размер перед отправкой или сохранением.";
 "Couldn’t fit the entire file under this limit. Try a larger size." = "Не удалось сжать файл целиком до этого размера. Попробуйте увеличить лимит.";
+"Not enough space for the copy. Free some space and try again. The original is safe." = "Недостаточно места для копии. Освободите место и повторите попытку. Оригинал в безопасности.";

@@ -10,8 +10,10 @@ struct SubscriptionRow: View {
     let price: String
     let badge: String?
     let isSelected: Bool
+    var detail: String? = nil
 
     @Environment(\.cleanerTheme) private var theme
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
 
     /*
@@ -22,50 +24,65 @@ struct SubscriptionRow: View {
         HStack(spacing: 11) {
             Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                 .font(.title2)
-                .foregroundStyle(isSelected ? theme.light : .primary.opacity(0.42))
+                .foregroundStyle(isSelected ? Color.white : .primary.opacity(0.42))
                 .contentTransition(.symbolEffect(.replace))
                 .accessibilityHidden(true)
 
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    Title.fixedSize()
-                    Badge.fixedSize()
-                    Spacer(minLength: 0)
-                    Price.fixedSize()
+            VStack(alignment: .leading, spacing: 5) {
+                Plan
+                if let detail {
+                    Text(detail)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(PhotoCleanerStyle.secondaryText)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-
-                if badge != nil {
-                    HStack(spacing: 8) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Title
-                            Badge
-                        }
-                        .fixedSize()
-                        Spacer(minLength: 0)
-                        Price.fixedSize()
-                    }
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Title
-                    Badge
-                    Price
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .environment(\.colorScheme, isSelected ? .dark : scheme)
         .padding(.horizontal, 16)
-        .padding(.vertical, 15)
+        .padding(.vertical, 14)
         .frame(maxWidth: .infinity)
-        .photoGlass(in: .rect(cornerRadius: 21), tint: isSelected ? theme.color : nil, isInteractive: true)
+        .photoGlass(in: .rect(cornerRadius: 21), tint: isSelected ? theme.color.mix(with: .black, by: 0.16) : nil, isInteractive: true)
         .overlay {
             RoundedRectangle(cornerRadius: 21).strokeBorder(theme.light.opacity(isSelected ? 0.95 : 0), lineWidth: 2)
         }
         .contentShape(.rect(cornerRadius: 21))
         .animation(isMotionReduced ? nil : .snappy(duration: 0.22), value: isSelected)
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private var Plan: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                Title.fixedSize()
+                Badge.fixedSize()
+                Spacer(minLength: 0)
+                Price.fixedSize()
+            }
+
+            if badge != nil {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Title
+                        Badge
+                    }
+                    .fixedSize()
+                    Spacer(minLength: 0)
+                    Price.fixedSize()
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Title
+                Badge
+                Price
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     @ViewBuilder

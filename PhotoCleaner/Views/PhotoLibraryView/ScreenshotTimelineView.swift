@@ -16,6 +16,7 @@ struct ScreenshotTimelineView: View {
     @State private var later: PhotoItem?
     @State private var entries: [Entry] = []
     @State private var isChecking = false
+    @State private var isShowingStudio = false
     @State private var countSkipped = 0
     @State private var countRead = 0
     @State private var revision = UUID()
@@ -67,7 +68,9 @@ struct ScreenshotTimelineView: View {
                 }
                 .padding(18)
             }
+            .scrollIndicators(.hidden)
             .background { PhotoCleanerBackground() }
+            .sheet(isPresented: $isShowingStudio) { ScreenshotStudioView() }
             .navigationTitle("Screenshot timeline")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
@@ -102,6 +105,11 @@ struct ScreenshotTimelineView: View {
             Text("Check dates and orders locally, 50 screenshots at a time. Dates are suggestions. Verify the original before deciding.")
                 .font(.subheadline).foregroundStyle(.secondary)
             if !entries.isEmpty {
+                Button("Smart crop & stitch", systemImage: "crop") {
+                    isChecking = false
+                    isShowingStudio = true
+                }
+                .photoControlStyle()
                 ProgressView(value: Double(countRead), total: Double(entries.count)).tint(theme.color)
                 HStack {
                     if countRead < entries.count {

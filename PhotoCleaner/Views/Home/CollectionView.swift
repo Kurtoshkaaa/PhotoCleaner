@@ -8,6 +8,7 @@ struct CollectionView: View {
      */
 
     let kind: CollectionKind
+    var scope: Set<String>?
     @EnvironmentObject private var library: PhotosLibraryViewModel
     @EnvironmentObject private var navigation: RootViewModel
     @Environment(\.dismiss) private var dismiss
@@ -54,7 +55,15 @@ struct CollectionView: View {
                 } else if items.isEmpty {
                     ContentUnavailableView("No matches", systemImage: kind.symbol, description: Text(explanation))
                 } else if kind.isGrouped {
-                    ComparisonView(groups: library.catalog.groups[kind, default: []], isExact: kind == .duplicates)
+                    let groups = library.catalog.groups[kind, default: []]
+                    let available = scope.map { ids in
+                        groups.filter { group in group.items.allSatisfy { ids.contains($0.id) } }
+                    } ?? groups
+                    if available.isEmpty {
+                        ContentUnavailableView("No matches", systemImage: kind.symbol)
+                    } else {
+                        ComparisonView(groups: available, isExact: kind == .duplicates, scope: scope)
+                    }
                 } else {
                     Text(explanation).font(.footnote).foregroundStyle(.secondary)
                     let volume = kind == .oldScreenshots ? MediaVolume(items) : library.catalog.volumes[kind]

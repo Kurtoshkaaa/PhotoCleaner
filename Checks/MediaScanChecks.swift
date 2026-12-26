@@ -1,6 +1,6 @@
 import Foundation
 
-// Run with MediaScanCache, ScanResult, MediaSample, PhotoItem and StorageSnapshot.
+// Run with MediaScanCache, ScanResult, MediaSample, PhotoHue, PhotoItem and StorageSnapshot.
 @main
 struct MediaScanChecks {
 
@@ -41,10 +41,13 @@ struct MediaScanChecks {
         await restored.checkpoint(["first": next], for: resumed)
         let afterStaleWrite = try await restored.read(versions: modified)
         precondition(afterStaleWrite["first"]?.bytes == 800)
+        let sizeDuringScan = await restored.clearCompleted()
+        precondition(sizeDuringScan > 0)
         await restored.finish(unchanged, for: newPass)
         let compacted = try await restored.read(versions: current)
         precondition(compacted.count == 1 && compacted["second"] == nil)
-        await restored.clear()
+        let sizeAfterClearing = await restored.clearCompleted()
+        precondition(sizeAfterClearing == 0)
         precondition(!FileManager.default.fileExists(atPath: file.path))
         var summary = try JSONDecoder().decode(ScanResult.self, from: Data(
             #"{"duplicates":[],"similar":[],"blurry":[],"sizes":{},"versions":{},"unavailable":0,"isPartial":false}"#.utf8
@@ -67,6 +70,15 @@ struct MediaScanChecks {
         precondition(firstShot.scoreAdjusted > secondShot.scoreAdjusted)
         precondition(firstShot.recommendation(comparedTo: [secondShot]) == "More detail in shadows and highlights")
         precondition(MediaSample.group([firstShot, secondShot]).map { $0.map(\.id) } == [["a", "b"]])
-        print("Media scan cache checks passed")
+        let red: [UInt8] = [240, 30, 20, 255]
+        let blue: [UInt8] = [0, 50, 240, 255]
+        let gray: [UInt8] = [230, 230, 230, 255]
+        precondition(PhotoHue.detect(in: red + blue + red + gray) == .red)
+        precondition(PhotoHue.detect(in: gray + blue + gray) == .blue)
+        precondition(PhotoHue.detect(in: gray + [20, 20, 19, 255]) == .neutral)
+        precondition(PhotoHue.detect(in: [255, 0, 0, 0]) == nil)
+        precondition(PhotoHue.detect(in: []) == nil)
+        precondition(PhotoHue.dark.key == "Dark photos")
+        print("Media scan cache and palette checks passed")
     }
 }

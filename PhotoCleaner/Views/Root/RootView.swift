@@ -11,9 +11,13 @@ struct RootView: View {
     @AppStorage("swipeHaptic") private var haptic = SwipeHaptic.medium
     @AppStorage("widgetRoute") private var widgetRoute = ""
     @AppStorage(AppPrivacy.lockKey) private var isLocked = false
+    @AppStorage(AppPrivacy.reviewKey) private var isPrivateReview = false
+    @AppStorage(AppPrivacy.collectionKey) private var isCollectionLocked = false
+    private let mediaAccess = ProtectedMediaAccess.shared
     @State private var needsUnlock = UserDefaults.standard.bool(forKey: AppPrivacy.lockKey)
     @AppStorage(FirstReviewView.key) private var isPlanPending = false
     @State private var planPreview: SmartCleanPlan?
+    @State private var isActivationVisible = false
     @State private var flying: PhotoItem?
     @StateObject private var viewModel = RootViewModel()
     @StateObject private var library = PhotosLibraryViewModel()
@@ -32,11 +36,47 @@ struct RootView: View {
                 GateContent
             }
         }
+        .overlay(alignment: .top) {
+            if
+                isActivationVisible,
+                subscriptions.access == .subscribed,
+                !needsUnlock
+            {
+                Activation
+            }
+        }
+        .onChange(of: subscriptions.access) { previous, current in
+            withAnimation(isMotionReduced ? nil : .snappy) {
+                isActivationVisible = previous == .locked && current == .subscribed
+            }
+        }
+        .environment(\.isPrivateReview, isPrivateReview)
+        .environment(\.isProtectionLocked, isCollectionLocked && !mediaAccess.isUnlocked)
+        .environment(\.protectionIDs, library.catalog.idsProtected)
+        .environment(\.shouldLockFavorites, library.isProtectingFavorites)
+        .onChange(of: isPrivateReview) {
+            AdaptivePalette.shared.reset()
+            WidgetSnapshot.refreshPrivacy()
+            library.updateMemoryWidget()
+            if isPrivateReview {
+                mediaAccess.lock()
+                Task { await CleaningActivity.clearInterrupted() }
+            } else {
+                library.updateWidgetGoal()
+                library.refresh()
+            }
+        }
+        .onChange(of: isCollectionLocked) {
+            WidgetSnapshot.refreshPrivacy()
+            library.updateMemoryWidget()
+        }
+        .onChange(of: theme, initial: true) { WidgetSnapshot.refreshPrivacy() }
         .onChange(of: scenePhase, initial: true) {
             switch scenePhase {
             case .active:
                 Task { await subscriptions.activate() }
             case .background:
+                mediaAccess.lock()
                 needsUnlock = isLocked
                 planPreview = nil
                 if subscriptions.access.canOpen {
@@ -48,6 +88,30 @@ struct RootView: View {
                 break
             }
         }
+    }
+
+    @ViewBuilder
+    private var Activation: some View {
+        Label("PhotoCleaner Pro is active", systemImage: "checkmark.seal.fill")
+            .font(.headline.bold())
+            .foregroundStyle(.white)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 14)
+            .photoGlass(in: .capsule, tint: theme.color)
+            .padding()
+            .transition(isMotionReduced ? .opacity : .scale(scale: 0.85).combined(with: .opacity))
+            .allowsHitTesting(false)
+            .task {
+                AccessibilityNotification.Announcement(String(localized: "PhotoCleaner Pro is active")).post()
+                try? await Task.sleep(for: .seconds(2))
+                guard
+                    !Task.isCancelled
+                else { return }
+
+                withAnimation(isMotionReduced ? nil : .easeOut) {
+                    isActivationVisible = false
+                }
+            }
     }
 
     @ViewBuilder
@@ -153,6 +217,7 @@ struct RootView: View {
         .sheet(isPresented: $viewModel.isSettingsPresented) {
             SettingsView()
                 .environmentObject(library)
+                .environmentObject(viewModel)
                 .presentationDragIndicator(.visible)
         }
         .onAppear {

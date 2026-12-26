@@ -16,6 +16,8 @@ struct SafeShareView: View {
      */
 
     let photo: PhotoItem
+    @EnvironmentObject private var library: PhotosLibraryViewModel
+    @Environment(\.isProtectionLocked) private var isProtectionLocked
     @Environment(\.dismiss) private var dismiss
     @Environment(\.cleanerTheme) private var theme
     @State private var source: SafeShareImage?
@@ -36,6 +38,22 @@ struct SafeShareView: View {
      */
 
     var body: some View {
+        if
+            isProtectionLocked,
+            library.isProtected(library.getItem(photo.id) ?? photo)
+        {
+            NavigationStack {
+                ProtectedMediaGate()
+                    .toolbar { Button("Close") { dismiss() } }
+                    .background { PhotoCleanerBackground() }
+            }
+        } else {
+            Editor
+        }
+    }
+
+    @ViewBuilder
+    private var Editor: some View {
         NavigationStack {
             Group {
                 if let source {
@@ -72,6 +90,7 @@ struct SafeShareView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 SafeShareCanvas(image: source.image, masks: masks)
+                    .privateMedia(photo: photo)
                     .frame(maxWidth: .infinity)
                     .containerRelativeFrame(.vertical) { length, _ in max(200, length * 0.46) }
                     .background(.black.opacity(0.2), in: .rect(cornerRadius: 22))
@@ -134,7 +153,7 @@ struct SafeShareView: View {
         }
         .disabled(isExporting)
         .fullScreenCover(isPresented: $isDrawing) {
-            SafeShareEditor(image: source.image, masks: source.regions.filter { kinds.contains($0.kind) }, manual: $manual)
+            SafeShareEditor(photo: photo, image: source.image, masks: source.regions.filter { kinds.contains($0.kind) }, manual: $manual)
         }
     }
 
@@ -146,6 +165,7 @@ struct SafeShareView: View {
                     Image(decorative: result.preview, scale: 1)
                         .resizable()
                         .scaledToFit()
+                        .privateMedia(photo: photo)
                         .accessibilityLabel("Private copy")
 
                     Label("Check the entire image before sharing. The original stays unchanged.", systemImage: "eye.fill")

@@ -1,10 +1,3 @@
-//
-//  SettingsView.swift
-//  PhotoCleaner
-//
-//  Created by Alexey Kurto on 25.09.25.
-//
-
 import StoreKit
 import SwiftUI
 
@@ -16,26 +9,22 @@ struct SettingsView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
-
+    @Environment(\.cleanerTheme) private var theme
     @EnvironmentObject private var subscriptions: SubscriptionStore
+    @StateObject private var viewModel = SettingsViewModel()
+    @AppStorage("homeBlockOrder") private var order = ""
     @State private var isManagingSubscriptions = false
     @State private var isTourPresented = false
+    @State private var sheet: SettingsDestination?
+    @State private var query = ""
 
-    @EnvironmentObject private var library: PhotosLibraryViewModel
-    @AppStorage("cleanerTheme") private var theme = CleanerTheme.purple
-    @State private var icon = UIApplication.shared.alternateIconName ?? CleanerTheme.purple.rawValue
-    @State private var messageIcon: String?
-    @State private var isChangingIcon = false
+    private var search: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    @StateObject
-    private var viewModel = SettingsViewModel()
-
-    @AppStorage(WidgetSnapshot.memoryKey) private var isMemoryWidgetEnabled = false
-    @AppStorage(PhotoGlassPreferences.key) private var isGlassEnabled = true
-    @Environment(\.accessibilityReduceTransparency) private var isTransparencyReduced
-
-    @AppStorage("photoCleanerAskBeforeDeletingMarkedPhotos")
-    private var shouldConfirmDelete: Bool = true
+    private var shouldDisplayPro: Bool {
+        SubscriptionConfiguration.isPaywallEnabled && (search.isEmpty ||
+            SettingsDestination.getMatch(["PhotoCleaner Pro", "Subscriptions", "View plans", "Restore Purchases"],
+                                         query: search) != nil)
+    }
 
     /*
      MARK: - Body
@@ -45,32 +34,65 @@ struct SettingsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    if SubscriptionConfiguration.isPaywallEnabled {
+                    if shouldDisplayPro {
                         SettingsProCard(openSubscriptionAction: openSubscription)
                     }
 
                     /*
                      */
 
-                    Appearance
-                    Photos
-                    SettingsReviewPreferences()
-                        .environmentObject(viewModel)
-                    About
+                    let personal = SettingsDestination.personalization.filter { $0.matches(search) }
+                    let cleanup = SettingsDestination.cleanup.filter { $0.matches(search) }
+                    let privacy = SettingsDestination.privacyOptions.filter { $0.matches(search) }
+                    let about = SettingsDestination.about.filter { $0.matches(search) }
+                    if
+                        !shouldDisplayPro,
+                        personal.isEmpty,
+                        cleanup.isEmpty,
+                        privacy.isEmpty,
+                        about.isEmpty
+                    {
+                        ContentUnavailableView.search(text: search)
+                    }
+                    group("Personalization", entries: personal)
+                    group("Smart Clean", entries: cleanup)
+                    group("Privacy", entries: privacy)
+                    group("Support & about", entries: about)
+
+                    /*
+                     */
+
+                    if search.isEmpty {
+                        Text("PhotoCleaner · Version \(viewModel.applicationVersionTitle)")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                    }
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 10)
                 .padding(.bottom, 24)
             }
+            .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
             .background { PhotoCleanerBackground() }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search settings")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done", systemImage: "checkmark") { dismiss() }
                         .labelStyle(.iconOnly)
                         .tint(theme.color)
+                }
+            }
+            .sheet(item: $sheet) { selection in
+                switch selection {
+                case .home: HomeEditor(order: $order)
+                case .rules: SavedRulesView()
+                case .habits: HabitSuggestionsView()
+                default: EmptyView()
                 }
             }
             .fullScreenCover(isPresented: $isTourPresented) {
@@ -82,14 +104,6 @@ struct SettingsView: View {
                     Task { await subscriptions.checkAccess() }
                 }
             }
-            .alert("Couldn’t change the icon", isPresented: Binding(
-                get: { messageIcon != nil },
-                set: { if !$0 { messageIcon = nil } }
-            )) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(messageIcon ?? "")
-            }
             .alert("Contact support", isPresented: $viewModel.isMailUnavailable) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -99,94 +113,67 @@ struct SettingsView: View {
                 viewModel.setupPhotoAccessTitle()
             }
         }
+        .environmentObject(viewModel)
     }
 
     @ViewBuilder
-    private var Appearance: some View {
-        SettingsGlassGroup(title: "Appearance") {
-            SettingsAppearancePicker()
-            SettingsDivider()
-            SettingsThemePicker(theme: $theme)
-
-            if UIApplication.shared.supportsAlternateIcons {
-                SettingsDivider()
-                SettingsIconPicker(icon: icon, changeIconAction: changeIcon)
-                    .disabled(isChangingIcon)
-            }
-
-            SettingsDivider()
-            SettingsToggle(symbol: "square.2.layers.3d", color: .cyan, title: "Liquid Glass",
-                           detail: isTransparencyReduced ? "Reduce Transparency is on. Turn it off in Accessibility to see glass effects." : nil,
-                           isOn: $isGlassEnabled)
-        }
-    }
-
-    @ViewBuilder
-    private var Photos: some View {
-        SettingsGlassGroup(title: "Photos") {
-            Button(action: viewModel.openApplicationSettings) {
-                SettingsRow(symbol: "photo.on.rectangle.angled", color: .blue, title: "Photo access",
-                            value: viewModel.photoAccessTitle, accessory: "arrow.up.right")
-            }
-
-            SettingsDivider()
-            NavigationLink {
-                ProtectionView()
-            } label: {
-                SettingsRow(symbol: "checkmark.shield.fill", color: .teal, title: "Protection", value: "", accessory: "chevron.right")
-            }
-            SettingsDivider()
-            SettingsToggle(symbol: "heart.fill", color: PhotoCleanerStyle.pink, title: "Protect favorites",
-                           detail: "Skip favorites in Swipe and Review.", isOn: $library.isProtectingFavorites)
-
-            SettingsDivider()
-            SettingsToggle(symbol: "photo.on.rectangle", color: .purple, title: "Photos in the Memories widget",
-                           detail: "Show a photo from this day on the Home Screen.", isOn: $isMemoryWidgetEnabled)
-                .onChange(of: isMemoryWidgetEnabled) { library.updateMemoryWidget() }
-            SettingsDivider()
-            SettingsToggle(symbol: "trash.fill", color: .orange, title: "Confirm deletion", isOn: $shouldConfirmDelete)
-
-            SettingsDivider()
-            SettingsToggle(symbol: "icloud.and.arrow.down.fill", color: .blue, title: "Scan iCloud originals",
-                           detail: "Allow scans to download missing originals. This can use mobile data and storage.",
-                           isOn: $library.isCloudScanEnabled)
-        }
-    }
-
-    @ViewBuilder
-    private var About: some View {
-        VStack(spacing: 16) {
-            SettingsGlassGroup(title: "Support & about") {
-                Button { isTourPresented = true } label: {
-                    SettingsRow(symbol: "play.rectangle.fill", color: theme.color, title: "Feature tour")
+    private func group(_ title: LocalizedStringKey, entries: [SettingsDestination]) -> some View {
+        if !entries.isEmpty {
+            SettingsGlassGroup(title: title) {
+                ForEach(entries) { entry in
+                    if entry != entries.first { SettingsDivider() }
+                    link(entry)
                 }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func link(_ entry: SettingsDestination) -> some View {
+        let details = entry.getDetail(search) ?? (entry == .appearance ? theme.name : nil)
+        let row = SettingsRow(symbol: entry.icon.symbol, color: entry.icon.tint, title: entry.title,
+                              value: details, accessory: [.terms, .policy].contains(entry) ? "arrow.up.right" : "chevron.right")
+        switch entry {
+        case .home, .rules, .habits:
+            Button { sheet = entry } label: { row }
+        case .tour:
+            Button { isTourPresented = true } label: { row }
                 .accessibilityIdentifier("settings-tour")
-
-                SettingsDivider()
-                Button(action: viewModel.showSupportMail) {
-                    SettingsRow(symbol: "envelope.fill", color: .teal, title: "Support")
-                }
-
-                SettingsDivider()
-                ShareLink(item: viewModel.shareTitle) {
-                    SettingsRow(symbol: "square.and.arrow.up", color: .blue, title: "Share the app")
-                }
-
-                SettingsDivider()
-                Button { viewModel.openURL(urlString: ReleaseConfiguration.terms.absoluteString) } label: {
-                    SettingsRow(symbol: "doc.text.fill", color: .indigo, title: "Terms of Use", accessory: "arrow.up.right")
-                }
-
-                SettingsDivider()
-                Button { viewModel.openURL(urlString: ReleaseConfiguration.privacy.absoluteString) } label: {
-                    SettingsRow(symbol: "hand.raised.fill", color: .purple, title: "Privacy Policy", accessory: "arrow.up.right")
-                }
+        case .support:
+            Button(action: viewModel.showSupportMail) { row }
+        case .share:
+            ShareLink(item: viewModel.shareTitle) { row }
+        case .terms, .policy:
+            Link(destination: entry == .terms ? ReleaseConfiguration.terms : ReleaseConfiguration.privacy) { row }
+        default:
+            NavigationLink {
+                destination(entry)
+            } label: {
+                row
             }
+            .accessibilityIdentifier("settings-\(entry.rawValue)")
+        }
+    }
 
-            Text("PhotoCleaner · Version \(viewModel.applicationVersionTitle)")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
+    @ViewBuilder
+    private func destination(_ entry: SettingsDestination) -> some View {
+        if entry == .protection {
+            ProtectionView()
+        } else {
+            ScrollView {
+                VStack(spacing: 20) {
+                    switch entry {
+                    case .appearance: SettingsAppearanceView()
+                    case .icon: SettingsIconView()
+                    default: SettingsReviewPreferences(section: entry)
+                    }
+                }
+                .padding(20)
+            }
+            .scrollIndicators(.hidden)
+            .background { PhotoCleanerBackground() }
+            .navigationTitle(entry.title)
+            .navigationBarTitleDisplayMode(.inline)
         }
     }
 
@@ -200,24 +187,6 @@ struct SettingsView: View {
         } else {
             dismiss()
             subscriptions.showPlans()
-        }
-    }
-
-    private func changeIcon(_ choice: CleanerTheme) {
-        guard
-            !isChangingIcon,
-            icon != choice.rawValue
-        else { return }
-
-        isChangingIcon = true
-        Task {
-            defer { isChangingIcon = false }
-            do {
-                try await UIApplication.shared.setAlternateIconName(choice == .purple ? nil : choice.rawValue)
-                icon = choice.rawValue
-            } catch {
-                messageIcon = error.localizedDescription
-            }
         }
     }
 }

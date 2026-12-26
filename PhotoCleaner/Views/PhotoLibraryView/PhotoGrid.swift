@@ -11,6 +11,9 @@ struct PhotoGrid: View {
     var isSelecting = false
     var isReview = false
     var isLibrary = false
+    var positionKey: String?
+    @State private var sectionVisible: String?
+    @Environment(\.scenePhase) private var phase
     var jumpTarget: Binding<String?> = .constant(nil)
     @AppStorage("galleryColumns") private var density = 3
     @State private var scrollIndex = 0
@@ -57,7 +60,36 @@ struct PhotoGrid: View {
                 } action: { _, index in
                     if isLibrary && sections.isEmpty { scrollIndex = index }
                 }
-                .onScrollPhaseChange { _, phase in isScrolling = phase != .idle }
+                .onScrollPhaseChange { _, phase in
+                    isScrolling = phase != .idle
+                    if phase == .idle { savePosition() }
+                }
+                .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) { identifiers in
+                    if !sections.isEmpty { sectionVisible = identifiers.first }
+                }
+                .onAppear {
+                    guard
+                        let positionKey,
+                        let saved = UserDefaults.standard.string(forKey: positionKey)
+                    else { return }
+
+                    if sections.isEmpty {
+                        guard
+                            let index = photos.firstIndex(where: { $0.id == saved })
+                        else { return }
+
+                        scrollIndex = index
+                    } else {
+                        guard
+                            sections.contains(where: { $0.id == saved })
+                        else { return }
+
+                        sectionVisible = saved
+                    }
+                    proxy.scrollTo(saved, anchor: .top)
+                }
+                .onDisappear { savePosition() }
+                .onChange(of: phase) { if phase == .background { savePosition() } }
                 .overlay(alignment: .top) {
                     if
                         isLibrary,
@@ -135,6 +167,7 @@ struct PhotoGrid: View {
                 grid(section.items, columns: columns, cell: cell)
             }
         }
+        .scrollTargetLayout(isEnabled: positionKey != nil && !sections.isEmpty)
         .padding(.bottom, 12)
     }
 
@@ -248,6 +281,20 @@ struct PhotoGrid: View {
     /*
      MARK: - Actions
      */
+
+    private func savePosition() {
+        guard
+            let positionKey
+        else { return }
+
+        if sections.isEmpty {
+            if photos.indices.contains(scrollIndex) {
+                UserDefaults.standard.set(photos[scrollIndex].id, forKey: positionKey)
+            }
+        } else if let sectionVisible {
+            UserDefaults.standard.set(sectionVisible, forKey: positionKey)
+        }
+    }
 
     private func select(_ photo: PhotoItem) {
         guard

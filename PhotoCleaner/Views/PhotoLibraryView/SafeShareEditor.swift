@@ -80,6 +80,7 @@ struct SafeShareEditor: View {
      MARK: - Properties
      */
 
+    let photo: PhotoItem
     let image: CGImage
     let masks: [SafeShareMask]
     @Binding var manual: [SafeShareMask]
@@ -99,6 +100,7 @@ struct SafeShareEditor: View {
                     .padding(.horizontal)
 
                 SafeShareCanvas(image: image, masks: masks + edited) { edited.append($0) }
+                    .privateMedia(photo: photo)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .accessibilityLabel("Mask preview")
 

@@ -962,3 +962,138 @@
 
 "Resolution may decrease at this size." = "Con este límite puede disminuir la resolución.";
 "Automatic JPEG quality" = "Calidad JPEG automática";
+
+"Keep location in Photos" = "Conservar ubicación en Fotos";
+"Copies keep the capture date, favorite status and editable personal albums. Favorite originals always stay in Photos." = "Las copias conservan la fecha, el estado de favorito y los álbumes personales editables. Los originales favoritos se quedan en Fotos.";
+"Limited access hides some albums. Both versions will stay in Photos." = "Con acceso limitado no se ven todos los álbumes. Se conservarán ambas versiones.";
+"Some files changed or are unavailable. Only unchanged files can be restored." = "Algunos archivos han cambiado o no están disponibles. Solo se pueden recuperar los que no han cambiado.";
+"Resume batch" = "Continuar lote";
+"Resume compression" = "Continuar compresión";
+"Discard draft" = "Descartar borrador";
+
+"Current photo" = "Foto actual";
+"Upcoming photo" = "Siguiente foto";
+"Earlier decisions" = "Decisiones anteriores";
+"Decision filmstrip" = "Tira de decisiones";
+
+"Oldest unfinished month" = "Primer mes pendiente";
+"Library scan" = "Análisis de la fototeca";
+"Daily challenge" = "Reto del día";
+
+"Pending review · %@" = "Pendiente de revisión · %@";
+"Removed today · %@" = "Eliminado hoy · %@";
+
+"Best frame" = "Mejor fotograma";
+"Sharpest sample · %lld" = "Fotograma más nítido · %lld";
+
+"Find by color" = "Buscar por color";
+"Red" = "Rojo";
+"Orange" = "Naranja";
+"Yellow" = "Amarillo";
+"Green" = "Verde";
+"Cyan" = "Cian";
+"Blue" = "Azul";
+"Black & white" = "Blanco y negro";
+
+"Find copies, re-encoded clips and excerpts on this device. Scores compare sampled frames. Check both videos for different scenes and sound." = "Busca copias, vídeos recodificados y fragmentos en este dispositivo. La similitud se basa en fotogramas de muestra. Revisa las escenas y el sonido de ambos vídeos.";
+"Possible excerpt" = "Posible fragmento";
+"%@ visual match" = "Similitud visual del %@";
+"Size difference" = "Diferencia de tamaño";
+"Duration difference" = "Diferencia de duración";
+"Play matching scenes" = "Reproducir escenas similares";
+"Starts at %@" = "Empieza en %@";
+
+"Keep the best" = "Conserva las mejores";
+"Choose at least two unreviewed photos. Favorites, protected and postponed items are skipped." = "Se necesitan al menos dos fotos sin revisar. Se omiten las favoritas, protegidas y pospuestas.";
+"Check the rest" = "Revisa las demás";
+"Tap your keepers" = "Elige tus mejores fotos";
+"Tap any photo to keep it too. The others go to Review only after you confirm." = "Toca otra foto para conservarla. Las demás irán a la papelera solo cuando confirmes.";
+"Favorites, protected and postponed photos stay out of this set." = "No se incluyen fotos favoritas, protegidas ni pospuestas.";
+"%lld selected · %lld remaining" = "Selección · %lld · Quedan %lld";
+"Nothing is deleted from Photos." = "No se elimina nada de Fotos.";
+"Undo group" = "Deshacer grupo";
+
+"Staying in these groups" = "Se conservan en estos grupos";
+"Items removed from albums" = "Elementos que perderá cada álbum";
+"What will remain" = "Qué se conservará";
+"Accessible items left" = "Quedarán en la fototeca accesible";
+"Protected · %lld" = "Protegidos · %lld";
+
+"Resources" = "Recursos";
+"Pause scans to save battery" = "Pausar el análisis para ahorrar batería";
+"Pauses in Low Power Mode or below 15% when unplugged. Scans always pause if the device gets hot." = "Se pausa en modo de bajo consumo o con menos del 15% de batería sin cargar. Siempre se pausa si el dispositivo se calienta.";
+"Analysis cache" = "Caché del análisis";
+"Clearing the cache keeps photos, completed results and decisions. The next scan may take longer." = "Tus fotos, resultados finales y decisiones se conservarán. El próximo análisis puede tardar más.";
+"Clear analysis cache" = "Borrar caché del análisis";
+"Clear analysis cache?" = "¿Borrar la caché del análisis?";
+"Finish the scan before clearing the cache." = "Termina el análisis antes de borrar la caché.";
+
+"Screenshot studio" = "Estudio de capturas";
+"Couldn’t prepare this image. Try fewer screenshots or adjust the edges." = "No se pudo preparar la imagen. Prueba con menos capturas o ajusta los bordes.";
+"Smart crop" = "Recorte inteligente";
+"Smart crop & stitch" = "Recortar y unir";
+"Stitch screenshots" = "Unir capturas";
+"Stitch screenshots · %lld" = "Unir capturas · %lld";
+"Pick one screenshot to crop or up to six to join. Tap in reading order or sort by capture time." = "Elige una captura para recortarla o hasta seis para unirlas. Tócalas en orden de lectura u ordénalas por fecha.";
+"Oldest first" = "Más antiguas primero";
+"Matched joins · %lld / %lld" = "Uniones detectadas · %1$lld / %2$lld";
+"Check the edges before saving. Large images may be resized. Originals stay in Photos." = "Revisa los bordes antes de guardar. Puede reducirse el tamaño de las imágenes grandes. Los originales se quedan en Fotos.";
+"Review originals · %lld" = "Revisar originales · %lld";
+"Move originals to Review?" = "¿Mover los originales a la papelera?";
+"Protected photos and favorites stay untouched. Nothing is deleted from Photos." = "Las fotos protegidas y favoritas se conservan. No se elimina nada de Fotos.";
+"Suggest crop" = "Sugerir recorte";
+"Top edge" = "Borde superior";
+"Bottom edge" = "Borde inferior";
+"Side margins" = "Márgenes laterales";
+
+"Resume battle" = "Reanudar duelo";
+"Resume battle?" = "¿Retomar el duelo?";
+"Battle complete" = "Duelo completado";
+
+"Waiting for more power or a cooler device. Scanning will resume automatically." = "El análisis se reanudará automáticamente cuando se enfríe el dispositivo o haya más batería.";
+"Review available results" = "Ver resultados disponibles";
+
+"Forest" = "Bosque";
+"Pure Black" = "Negro puro";
+"Adaptive" = "Adaptativo";
+"On" = "Sí";
+"Private review" = "Revisión privada";
+"Hold a photo to reveal it. Widget previews and Live Activities stay private." = "Mantén pulsada una foto para verla. Los widgets y las actividades en directo ocultarán los detalles.";
+"Lock protected photos" = "Bloquear fotos protegidas";
+"Verify your identity to view protected photos and videos. They lock again when you leave the app." = "Confirma tu identidad para ver las fotos y los vídeos protegidos. Se volverán a bloquear cuando salgas de la app.";
+"Hold to reveal" = "Mantén pulsado para ver";
+"Swipes & gestures" = "Deslizamientos y gestos";
+"Goals & reminders" = "Objetivos y recordatorios";
+"Library & storage" = "Fototeca y almacenamiento";
+"Privacy & access" = "Privacidad y acceso";
+"Personalization" = "Personalización";
+"Search settings" = "Buscar en ajustes";
+"Glass intensity" = "Intensidad del cristal";
+"Swipe and full-screen photos set the accent color." = "El color se adapta a la foto al deslizar o al verla a pantalla completa.";
+"Match theme" = "Usar el icono del tema";
+"See past decisions and upcoming photos under the current card." = "Muestra las decisiones anteriores y las próximas fotos bajo la tarjeta actual.";
+"Photos are hidden while Private review or the protected photo lock is on." = "Las fotos se ocultan cuando la revisión privada o el bloqueo de fotos protegidas están activos.";
+"Notifications" = "Notificaciones";
+"After the trial" = "Después de la prueba";
+"%@ less than 12 monthly payments" = "%@ menos que con 12 pagos mensuales";
+"PhotoCleaner Pro is active" = "PhotoCleaner Pro está activo";
+
+"Not enough space for the copy. Free some space and try again. The original is safe." = "No hay espacio para la copia. Libera espacio e inténtalo de nuevo. El original está a salvo.";
+
+"Smart compare" = "Comparación inteligente";
+"Compare face %lld" = "Comparar cara %lld";
+"Tap a pair to zoom in on both photos. Faces are paired by position. Eye and focus estimates can be wrong." = "Toca un par para ampliar ambas fotos. Los rostros se emparejan por posición. Las estimaciones de ojos y enfoque pueden fallar.";
+"Local previews are unavailable. Compare the photos manually." = "No hay vistas previas locales. Compara las fotos manualmente.";
+"Possible blur" = "Posible desenfoque";
+"Softer focus" = "Menor nitidez";
+"Similar sharpness" = "Nitidez similar";
+"Bright scene" = "Escena luminosa";
+"Faces detected · %lld" = "Rostros detectados · %lld";
+"Eyes may be closed · %lld" = "Posibles ojos cerrados · %lld";
+"Eyes unclear" = "Ojos poco visibles";
+"Eyes may be closed" = "Ojos quizá cerrados";
+
+"Scan your photos on this device to see matches by color." = "Analiza tus fotos en este dispositivo para buscar por color.";
+
+"Staying in Photos" = "Se conservarán en Fotos";
+"Selected for deletion" = "Selección para eliminar";

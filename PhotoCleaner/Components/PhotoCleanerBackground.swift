@@ -31,23 +31,27 @@ struct PhotoCleanerBackground: View {
 
     var body: some View {
         ZStack {
-            let isMidnight = appearance == .midnight
+            let isMidnight = appearance == .midnight || theme == .pureBlack
             let isLight = scheme == .light
             if isLight {
-                Color(red: 0.965, green: 0.956, blue: 0.997)
+                Color.white.mix(with: theme.color, by: 0.05)
             } else {
-                isMidnight ? Color.black : PhotoCleanerStyle.background
+                isMidnight ? Color.black : Color.black.mix(with: theme.color, by: 0.12)
             }
-            Image(.splashBackground)
-                .resizable()
-                .opacity(isMidnight ? 0 : isLight ? 0.035 : 0.10)
+            if !isMidnight {
+                Image(.splashBackground)
+                    .resizable()
+                    .opacity(isLight ? 0.035 : 0.08)
 
-            RadialGradient(
-                colors: [theme.color.opacity(isMidnight ? 0 : isLight ? 0.12 : 0.33), .clear],
-                center: .topLeading,
-                startRadius: 0,
-                endRadius: 480
-            )
+                RadialGradient(
+                    colors: [theme.color.opacity(isLight ? 0.12 : 0.38), .clear],
+                    center: .topLeading, startRadius: 0, endRadius: 480
+                )
+                RadialGradient(
+                    colors: [theme.highlight.opacity(isLight ? 0.08 : 0.13), .clear],
+                    center: .bottomTrailing, startRadius: 0, endRadius: 350
+                )
+            }
         }
         .ignoresSafeArea()
         .accessibilityHidden(true)

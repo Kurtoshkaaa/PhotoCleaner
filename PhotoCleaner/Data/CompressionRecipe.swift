@@ -1,13 +1,13 @@
 import AVFoundation
 import Foundation
 
-nonisolated struct CompressionRecipe: Equatable, Sendable {
+nonisolated struct CompressionRecipe: Equatable, Sendable, Codable {
 
     /*
      MARK: - Properties
      */
 
-    enum Preset: String, CaseIterable {
+    enum Preset: String, CaseIterable, Codable {
         case high = "High Quality"
         case balanced = "Balanced"
         case compact = "Maximum Savings"
@@ -17,7 +17,7 @@ nonisolated struct CompressionRecipe: Equatable, Sendable {
         var title: String { String(localized: String.LocalizationValue(rawValue)) }
     }
 
-    enum Resolution: Int, CaseIterable {
+    enum Resolution: Int, CaseIterable, Codable {
         case small = 480, medium = 540, standard = 720, full = 1080, ultra = 2160
 
         var exportPreset: String {
@@ -35,6 +35,7 @@ nonisolated struct CompressionRecipe: Equatable, Sendable {
     var qualityCustom = 0.75
     var resolutionCustom = Resolution.standard
     var megabytes = 10
+    var shouldKeepLocation = true
 
     static let allowedMegabytes = 1...5_000
 

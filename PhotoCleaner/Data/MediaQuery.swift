@@ -12,6 +12,7 @@ nonisolated struct MediaQuery: Equatable, Codable {
     enum Status: String, CaseIterable, Codable { case all = "All", new = "Not reviewed", kept = "Kept", trash = "In trash", later = "Later", protected = "Protected" }
 
     var text = ""
+    var hue: PhotoHue?
     var category: CollectionKind?
     var megabytes = 0
     var seconds = 0
@@ -25,7 +26,7 @@ nonisolated struct MediaQuery: Equatable, Codable {
     var end = Date.now
 
     var hasFilters: Bool {
-        category != nil || megabytes > 0 || seconds > 0 || source != .all || resolution != .all || status != .all || hasDates || daysOlder > 0 || excludesFavorites
+        hue != nil || category != nil || megabytes > 0 || seconds > 0 || source != .all || resolution != .all || status != .all || hasDates || daysOlder > 0 || excludesFavorites
     }
 
     /*
@@ -82,6 +83,10 @@ nonisolated struct MediaQuery: Equatable, Codable {
         var results: [PhotoItem] = []
         for item in candidates {
             if Task.isCancelled { return [] }
+            if
+                let hue,
+                catalog.palette[hue]?.contains(item.id) != true
+            { continue }
             if !phrase.isEmpty && !matches.contains(item.id) { continue }
             if megabytes > 0 && (item.bytes ?? 0) < Int64(min(megabytes, 1_000_000)) * 1_000_000 { continue }
             if seconds > 0 && item.asset.duration < Double(seconds) { continue }

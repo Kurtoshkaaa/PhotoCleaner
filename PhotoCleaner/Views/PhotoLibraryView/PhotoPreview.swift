@@ -13,6 +13,8 @@ struct PhotoPreview: View {
     var isZoomed = false
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.isProtectionLocked) private var isProtectionLocked
+    @Environment(\.isPrivateReview) private var isPrivateReview
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @EnvironmentObject private var library: PhotosLibraryViewModel
     @State private var isReady = false
@@ -32,6 +34,22 @@ struct PhotoPreview: View {
      */
 
     var body: some View {
+        if
+            isProtectionLocked,
+            library.isProtected(library.getItem(photo.id) ?? photo)
+        {
+            NavigationStack {
+                ProtectedMediaGate()
+                    .toolbar { Button("Close") { dismiss() } }
+                    .background { PhotoCleanerBackground() }
+            }
+        } else {
+            Preview
+        }
+    }
+
+    @ViewBuilder
+    private var Preview: some View {
         VStack(spacing: 16) {
             HStack {
                 VStack(alignment: .leading) {
@@ -156,7 +174,9 @@ struct PhotoPreview: View {
                     offset = limit(origin, scale: zoom, size: size)
                 }
             }
-            .onLongPressGesture { isShowingDetails = true }
+            .onLongPressGesture {
+                if !isPrivateReview { isShowingDetails = true }
+            }
             .accessibilityLabel("Photo from \(photo.dateTitle)")
             .accessibilityAction(named: "Toggle zoom") {
                 zoom = zoom > 1 ? 1 : 2.5

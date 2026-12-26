@@ -150,7 +150,7 @@ struct SmartCleanCard: View {
          */
 
         if items.isEmpty {
-            Button(action: library.startScan) {
+            Button(action: openScan) {
                 Label(library.isScanPaused ? "Resume scan" : "Scan on device", systemImage: "viewfinder")
                     .frame(maxWidth: .infinity)
             }
@@ -179,7 +179,7 @@ struct SmartCleanCard: View {
                             .accessibilityIdentifier("smart-review")
                     }
                     if needsScan || library.isScanPaused {
-                        Button(library.isScanPaused ? "Resume" : "Scan", systemImage: "viewfinder", action: library.startScan)
+                        Button(library.isScanPaused ? "Resume" : "Scan", systemImage: "viewfinder", action: openScan)
                             .accessibilityIdentifier("smart-scan")
                     }
                 }
@@ -279,7 +279,7 @@ struct SmartCleanCard: View {
             }
 
             if plan.count == 0 || needsScan || library.isScanPaused {
-                Button(action: library.startScan) {
+                Button(action: openScan) {
                     Label(library.isScanPaused ? "Resume" : needsScan ? "Scan" : "Rescan",
                           systemImage: library.isScanPaused ? "play.fill" : "viewfinder")
                         .frame(maxWidth: isStacked || plan.count == 0 ? .infinity : nil)
@@ -289,6 +289,11 @@ struct SmartCleanCard: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func openScan() {
+        library.startScan()
+        openAction(.scan)
     }
 
     @ViewBuilder
@@ -308,6 +313,9 @@ struct SmartCleanCard: View {
                 }
                 .monospacedDigit()
                 Spacer()
+                Button("Library scan", systemImage: "arrow.up.left.and.arrow.down.right") { openAction(.scan) }
+                    .labelStyle(.iconOnly)
+                    .photoControlStyle()
                 Button("Pause", systemImage: "pause.fill", action: library.stopScan)
                     .photoControlStyle()
             }

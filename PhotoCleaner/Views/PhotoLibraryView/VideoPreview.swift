@@ -32,6 +32,7 @@ struct VideoPreview: View {
         Color.black.overlay {
             if let player {
                 VideoPlayer(player: player)
+                    .privateMedia(photo: photo)
             } else if hasFailed {
                 Button("Retry download", systemImage: "arrow.clockwise", action: loadVideo)
                     .photoControlStyle()
@@ -80,6 +81,7 @@ struct VideoPreview: View {
         VStack(spacing: 8) {
             if !frames.isEmpty {
                 VideoFilmstrip(frames: frames) { seek(photo.asset.duration * $0) }
+                    .privateMedia(photo: photo)
             }
             if
                 canEdit,

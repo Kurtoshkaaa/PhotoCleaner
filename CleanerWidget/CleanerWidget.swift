@@ -1,6 +1,59 @@
 import SwiftUI
 import WidgetKit
 
+enum WidgetStyle {
+
+    /*
+     MARK: - Properties
+     */
+
+    static var settings: UserDefaults? {
+        guard
+            let parent = Bundle.main.object(forInfoDictionaryKey: "ParentBundleIdentifier") as? String
+        else { return nil }
+
+        return UserDefaults(suiteName: "group.\(parent)")
+    }
+
+    static var tint: Color {
+        switch settings?.string(forKey: "theme") {
+        case "Ocean": .teal
+        case "Sunset": .orange
+        case "Forest", "Emerald": .green
+        case "Pink": .pink
+        case "Midnight": .blue
+        case "Graphite": .gray
+        case "Pure Black": .black
+        case "Aurora", "Adaptive": .indigo
+        default: Color(red: 0.28, green: 0.13, blue: 0.5)
+        }
+    }
+}
+
+struct WidgetVisibility<Content: View>: View {
+
+    /*
+     MARK: - Properties
+     */
+
+    @ViewBuilder let content: Content
+
+    /*
+     MARK: - Body
+     */
+
+    var body: some View {
+        if WidgetStyle.settings?.bool(forKey: "privateReview") == true {
+            Image(systemName: "lock.shield.fill")
+                .font(.title2)
+                .accessibilityLabel("PhotoCleaner")
+                .containerBackground(for: .widget) { Color.black }
+        } else {
+            content
+        }
+    }
+}
+
 struct ProgressEntry: TimelineEntry {
     let date: Date
     let count: Int
@@ -81,7 +134,7 @@ struct ProgressWidgetView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(entry.count) reviewed today. Daily goal \(entry.goal).")
         .containerBackground(for: .widget) {
-            LinearGradient(colors: [Color(red: 0.28, green: 0.13, blue: 0.5), .black], startPoint: .topLeading, endPoint: .bottomTrailing)
+            LinearGradient(colors: [WidgetStyle.tint, .black], startPoint: .topLeading, endPoint: .bottomTrailing)
         }
     }
 
@@ -93,7 +146,7 @@ struct ProgressWidgetView: View {
                     Circle().stroke(.white.opacity(0.18), lineWidth: 9)
                     Circle()
                         .trim(from: 0, to: min(1, Double(entry.count) / Double(entry.goal)))
-                        .stroke(.linearGradient(colors: [.pink, .purple, .cyan], startPoint: .top, endPoint: .bottom),
+                        .stroke(.linearGradient(colors: [.pink, WidgetStyle.tint, .cyan], startPoint: .top, endPoint: .bottom),
                                 style: StrokeStyle(lineWidth: 9, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                     Text("\(entry.count)/\(entry.goal)")
@@ -133,7 +186,9 @@ struct CleanerWidget: Widget {
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "QuickCleanProgress", provider: ProgressProvider()) { entry in
-            ProgressWidgetView(entry: entry)
+            WidgetVisibility {
+                ProgressWidgetView(entry: entry)
+            }
                 .widgetURL(URL(string: "photocleaner-kurto://quick"))
         }
         .configurationDisplayName("Quick Clean")

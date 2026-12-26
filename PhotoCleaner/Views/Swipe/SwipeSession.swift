@@ -181,6 +181,26 @@ nonisolated struct SwipeSession: Codable {
         isTimeUp ? [] : Array(ids.dropFirst(indexCurrent).lazy.filter { !isReviewed($0) }.prefix(4))
     }
 
+    // Read from the tail so a long history does not get copied on each swipe.
+    func getRecentDecisions(limit: Int, onlyKept: Bool = false) -> [String] {
+        let count = min(onlyKept ? countKept : countReviewed, max(0, limit))
+        guard
+            count > 0
+        else { return [] }
+
+        var result: [String] = []
+        for identifier in idsHistory.reversed() {
+            guard
+                membership.contains(identifier),
+                !onlyKept || idsKept.contains(identifier)
+            else { continue }
+
+            result.append(identifier)
+            if result.count == count { break }
+        }
+        return result.reversed()
+    }
+
     var nextQuick: [String] {
         getNextQuick(count: UserDefaults.standard.integer(forKey: "quickCleanCount"))
     }

@@ -2,6 +2,7 @@ import Photos
 import Combine
 import Foundation
 import WidgetKit
+import UIKit
 
 struct CleanupResult {
     let count: Int
@@ -23,6 +24,7 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
     @Published private(set) var notice: String?
     private var taskNotice: Task<Void, Never>?
 
+    @Published private(set) var challenge: DailyChallenge?
     @Published private(set) var weekly = WeeklyReview()
     @Published private(set) var additions = NewMediaBatch()
     @Published private(set) var ledger = CleanupLedger.load() {
@@ -74,6 +76,7 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
     @Published var isProtectingFavorites = UserDefaults.standard.object(forKey: "protectFavorites") as? Bool ?? true {
         didSet {
             UserDefaults.standard.set(isProtectingFavorites, forKey: "protectFavorites")
+            reviewRevision = UUID()
             rebuildSession()
             updateSmartClean()
         }
@@ -84,6 +87,9 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
     private var taskRefresh: Task<Void, Never>?
     private var taskSave: Task<Void, Never>?
     private var taskScan: Task<Void, Never>?
+    @Published private(set) var isWaitingForEnergy = false
+    @Published private(set) var isAnalysisConstrained = false
+    private var observers = Set<AnyCancellable>()
     private var shouldResumeScan = false
     private var isScanSuspended = false
     private var hasLoadedSession = false
@@ -109,6 +115,19 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
     override init() {
         super.init()
         PHPhotoLibrary.shared().register(self)
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        isAnalysisConstrained = MediaBudget.shouldPauseScans
+        let center = NotificationCenter.default
+        let names: [Notification.Name] = [.NSProcessInfoPowerStateDidChange, ProcessInfo.thermalStateDidChangeNotification,
+                                          UIDevice.batteryLevelDidChangeNotification, UIDevice.batteryStateDidChangeNotification]
+        for name in names {
+            center.publisher(for: name).sink { [weak self] _ in
+                Task { @MainActor in self?.updateEnergyPolicy() }
+            }.store(in: &observers)
+        }
+        center.publisher(for: UIApplication.didReceiveMemoryWarningNotification).sink { _ in
+            Task { @MainActor in MediaBudget.reduceMemory() }
+        }.store(in: &observers)
     }
 
     deinit {
@@ -132,6 +151,7 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
             !isFavoriting
         else { return }
 
+        isAnalysisConstrained = MediaBudget.shouldPauseScans
         taskRefresh?.cancel()
         if scanProgress != nil {
             stopScan()
@@ -174,11 +194,16 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
                 scanCountProcessed = snapshot.scan?.versions.count ?? 0
                 if photos.isEmpty {
                     resetScan()
-                } else if shouldResumeScan {
+                } else if shouldResumeScan || isWaitingForEnergy {
                     startScan()
                 }
             } else {
                 resetScan()
+                for key in ["gridPosition.All items", "gridPosition.Months", "gridPosition.Years", "gridPosition.Videos",
+                            "searchFilterDraft", PhotoBattle.draftKey] {
+                    UserDefaults.standard.removeObject(forKey: key)
+                }
+                for kind in CompressionDraft.Kind.allCases { CompressionDraft.discard(kind) }
                 photos = []
                 catalog = MediaCatalog()
                 resetSmartClean()
@@ -321,6 +346,17 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
 
         ProductMetrics.record(.battleCompleted)
         return true
+    }
+
+    func finishSelection(_ selection: Set<String>, keeping keepers: Set<String>, anchor: String) -> Bool {
+        guard
+            hasLoadedSession,
+            !isDeleting,
+            !isFavoriting,
+            selection.allSatisfy({ catalog.byID[$0]?.isFavorite == false })
+        else { return false }
+
+        return session.finishBattle(selection, keeping: keepers, anchor: anchor)
     }
 
     func undo() {
@@ -494,6 +530,31 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
      MARK: - Scan
      */
 
+    func waitForAnalysisBudget() async {
+        while isAnalysisConstrained {
+            do {
+                try await Task.sleep(for: .seconds(2))
+            } catch { return }
+        }
+    }
+
+    func updateEnergyPolicy() {
+        isAnalysisConstrained = MediaBudget.shouldPauseScans
+        if
+            isAnalysisConstrained,
+            scanProgress != nil
+        {
+            stopScan()
+            isWaitingForEnergy = true
+        } else if
+            !isAnalysisConstrained,
+            isWaitingForEnergy,
+            !isScanSuspended
+        {
+            startScan()
+        }
+    }
+
     func startScan() {
         guard
             !photos.isEmpty,
@@ -501,6 +562,12 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
             scanProgress == nil
         else { return }
 
+        isWaitingForEnergy = MediaBudget.shouldPauseScans
+        if isWaitingForEnergy {
+            isScanPaused = true
+            shouldResumeScan = false
+            return
+        }
         let source = photos
         let allowsCloud = isCloudScanEnabled
         let priorScan = taskScan
@@ -547,6 +614,7 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
     }
 
     func stopScan() {
+        isWaitingForEnergy = false
         shouldResumeScan = false
         guard
             scanProgress != nil
@@ -730,6 +798,10 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
             apply(snapshot)
             ledger.record(free: storage?.free, removed: volume.bytes, count: assets.count)
             ProductMetrics.record(.cleanupCompleted)
+            if shouldResumeInterruptedScan {
+                shouldResumeScan = true
+                Task { [weak self] in self?.startScan() }
+            }
             hasAppliedSnapshot = true
             return CleanupResult(count: assets.count, kept: kept, volume: volume, before: before, after: storage)
         } catch let error as PHPhotosError where error.code == .userCancelled {
@@ -804,6 +876,7 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
         taskSmartClean?.cancel()
         smartClean = SmartCleanPlan()
         weekly = WeeklyReview()
+        challenge = nil
         Task { await WeeklyReview().updateReminder() }
     }
 
@@ -842,7 +915,11 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
             else { return }
 
             additions = newer
-            WidgetSnapshot.publish(report: report, progress: session.progress, storage: storage)
+            let current = await DailyChallenge.prepare(catalog: catalog, session: session, shouldProtect: isProtectingFavorites)
+            if Task.isCancelled { return }
+            challenge = current
+            WidgetSnapshot.publish(report: report, progress: session.progress, storage: storage,
+                                   challenge: current, newCount: newer.items.count)
             if UserDefaults.standard.bool(forKey: WeeklyReview.key) {
                 await report.updateReminder()
             }
@@ -885,6 +962,8 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
 
     private func publishWidget(_ count: Int) {
         guard
+            status == .authorized || status == .limited,
+            !UserDefaults.standard.bool(forKey: AppPrivacy.reviewKey),
             let bundle = Bundle.main.bundleIdentifier,
             let defaults = UserDefaults(suiteName: "group.\(bundle)")
         else { return }

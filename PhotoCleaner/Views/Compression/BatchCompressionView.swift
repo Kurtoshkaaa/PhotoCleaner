@@ -10,6 +10,7 @@ struct BatchCompressionView: View {
     @EnvironmentObject private var library: PhotosLibraryViewModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.cleanerTheme) private var theme
+    @Environment(\.isProtectionLocked) private var isProtectionLocked
     @State private var itemPreview: PhotoItem?
     @State private var removal: BatchCompression.Result?
     @State private var isConfirmingSave = false
@@ -18,8 +19,8 @@ struct BatchCompressionView: View {
      MARK: - Init
      */
 
-    init(items: [PhotoItem]) {
-        _batch = StateObject(wrappedValue: BatchCompression(items: items))
+    init(items: [PhotoItem], recipe: CompressionRecipe) {
+        _batch = StateObject(wrappedValue: BatchCompression(items: items, recipe: recipe))
     }
 
     /*
@@ -28,25 +29,16 @@ struct BatchCompressionView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                LazyVStack(spacing: 14) {
-                    Summary
-                    Controls
-                    ForEach(batch.results) { result in
-                        row(result)
-                    }
-                    ForEach(batch.items.dropFirst(batch.results.count)) { item in
-                        HStack {
-                            thumbnail(item)
-                            Text(item.dateTitle)
-                            Spacer()
-                            Text(item.bytes?.fileSizeTitle ?? item.resolutionTitle)
-                        }
-                    }
+            Group {
+                if
+                    isProtectionLocked,
+                    batch.items.contains(where: library.isProtected)
+                {
+                    ProtectedMediaGate()
+                } else {
+                    Contents
                 }
-                .padding(18)
             }
-            .scrollIndicators(.hidden)
             .background { PhotoCleanerBackground() }
             .navigationTitle("Batch compression")
             .navigationBarTitleDisplayMode(.inline)
@@ -54,6 +46,10 @@ struct BatchCompressionView: View {
                 Button("Done") { dismiss() }.disabled(batch.isRunning || batch.isRemoving)
             }
             .interactiveDismissDisabled(batch.isRunning || batch.isRemoving)
+            .onAppear { batch.saveDraft() }
+            .onChange(of: batch.preset) { batch.saveDraft() }
+            .onChange(of: batch.megabytes) { batch.saveDraft() }
+            .onChange(of: batch.shouldKeepLocation) { batch.saveDraft() }
             .onDisappear { batch.cancel() }
             .fullScreenCover(item: $itemPreview) { item in
                 PhotoPreview(photo: item, isInspecting: true)
@@ -67,6 +63,35 @@ struct BatchCompressionView: View {
                 Text(batch.messageError ?? "")
             }
         }
+    }
+
+    @ViewBuilder
+    private var Contents: some View {
+        ScrollView {
+            LazyVStack(spacing: 14) {
+                Summary
+                if
+                    batch.results.isEmpty,
+                    !batch.isRunning
+                {
+                    CompressionMetadata(shouldKeepLocation: $batch.shouldKeepLocation)
+                }
+                Controls
+                ForEach(batch.results) { result in
+                    row(result)
+                }
+                ForEach(batch.items.dropFirst(batch.results.count)) { item in
+                    HStack {
+                        thumbnail(item)
+                        Text(item.dateTitle)
+                        Spacer()
+                        Text(item.bytes?.fileSizeTitle ?? item.resolutionTitle)
+                    }
+                }
+            }
+            .padding(18)
+        }
+        .scrollIndicators(.hidden)
     }
 
     @ViewBuilder
@@ -167,6 +192,7 @@ struct BatchCompressionView: View {
                     .disabled(batch.isRunning)
                 if
                     !batch.idsRemoved.contains(result.id),
+                    !result.item.isFavorite,
                     !library.isProtected(result.item),
                     library.getItem(result.id) != nil,
                     library.session.idsMarked.isDisjoint(with: [result.id, receipt.identifier])
