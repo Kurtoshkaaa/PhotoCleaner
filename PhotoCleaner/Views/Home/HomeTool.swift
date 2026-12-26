@@ -15,7 +15,9 @@ enum HomeTool: String, Identifiable, CaseIterable {
     static let pinLimit = 4
     var id: String { rawValue }
 
-    var title: LocalizedStringKey {
+    var title: LocalizedStringKey { LocalizedStringKey(titleKey) }
+
+    private var titleKey: String {
         switch self {
         case .calendar: "Time Machine"
         case .best: "Keep the best"
@@ -98,6 +100,28 @@ enum HomeTool: String, Identifiable, CaseIterable {
      MARK: - Helpers
      */
 
+    func matches(_ query: String) -> Bool {
+        let keywords: [String] = switch self {
+        case .calendar: ["Calendar", "Years", "Months"]
+        case .studio: ["Trim", "Stitch screenshots"]
+        case .videos: ["Trim", "Video highlights"]
+        case .modes: ["Quick Clean", "60 Seconds"]
+        case .battle: ["Find similar"]
+        case .protection: ["Favorites", "Albums"]
+        default: []
+        }
+        return ([titleKey] + keywords).contains { key in
+            key.localizedStandardContains(query) || String(localized: String.LocalizationValue(key)).localizedStandardContains(query)
+        }
+    }
+
+    static func getFrequentTools() -> [Self] {
+        let counts = ProductMetrics.counts()
+        let ranked = allCases.filter { counts["tool." + $0.rawValue, default: 0] >= 2 }
+            .sorted { counts["tool." + $0.rawValue, default: 0] > counts["tool." + $1.rawValue, default: 0] }
+        return Array(ranked.prefix(3))
+    }
+
     static func getPins(_ value: String, focus: CleanupFocus) -> [Self] {
         var pins: [Self] = []
         for key in value.split(separator: "|") {
@@ -126,25 +150,38 @@ enum ToolGroup: String, CaseIterable {
      MARK: - Properties
      */
 
-    case clean, organize, compress, smart, privacy
-
-    var title: LocalizedStringKey {
-        switch self {
-        case .clean: "Clean up"
-        case .organize: "Organize"
-        case .compress: "Compression"
-        case .smart: "Smart tools"
-        case .privacy: "Privacy"
-        }
-    }
+    case clean = "Clean up"
+    case media = "Videos & compression"
+    case screenshots = "Screenshots & text"
+    case organize = "Organize"
+    case smart = "Smart tools"
+    case privacy = "Privacy"
 
     var tools: [HomeTool] {
         switch self {
-        case .clean: [.battle, .best, .challenge, .scan, .duplicates, .similar, .blurry, .large, .modes, .new, .deferred]
-        case .organize: [.calendar, .albums, .events, .wrapped]
-        case .compress: [.compress, .videos, .allVideos, .live]
-        case .smart: [.studio, .rules, .screenshots, .oldScreens, .screenshotTimeline, .textIndex, .habits, .storage]
+        case .clean: [.battle, .best, .deferred, .new, .duplicates, .similar, .blurry, .modes, .challenge]
+        case .media: [.compress, .large, .videos, .allVideos]
+        case .screenshots: [.screenshots, .oldScreens, .studio, .screenshotTimeline, .textIndex]
+        case .organize: [.calendar, .albums, .events, .live, .wrapped]
+        case .smart: [.scan, .rules, .habits, .storage]
         case .privacy: [.safeShare, .protection]
         }
+    }
+
+    /*
+     MARK: - Helpers
+     */
+
+    func getTools(matching query: String) -> [HomeTool] {
+        if query.isEmpty { return tools }
+
+        let title = String(localized: String.LocalizationValue(rawValue))
+        if
+            title.localizedStandardContains(query) ||
+            rawValue.localizedStandardContains(query)
+        {
+            return tools
+        }
+        return tools.filter { $0.matches(query) }
     }
 }

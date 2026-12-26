@@ -13,6 +13,7 @@ struct SubscriptionView: View {
     @Environment(\.cleanerTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @Environment(\.dynamicTypeSize) private var sizeText
+    @Environment(\.isPrivateReview) private var isPrivateReview
     @AppStorage(CleanupFocus.key) private var focus: CleanupFocus = .space
     var firstPlan: SmartCleanPlan?
     @State private var suggestions: SmartCleanPlan?
@@ -35,58 +36,47 @@ struct SubscriptionView: View {
 
     var body: some View {
         GeometryReader { geometry in
+            let isCompact = geometry.size.height < 720 || sizeText >= .xxLarge
+            // At very large text sizes, keep the full page reachable in one scroll.
+            let isInline = geometry.size.height < 480 || sizeText >= .accessibility3 ||
+                (sizeText.isAccessibilitySize && geometry.size.height < 650)
             VStack(spacing: 0) {
-                Header
+                if !isInline { Header }
 
                 /*
                  */
 
                 ScrollView {
-                    VStack(spacing: 16) {
-                        introduction(height: geometry.size.height)
+                    VStack(spacing: isCompact ? 12 : 16) {
+                        if isInline { Header }
+                        introduction(isCompact: isCompact)
                         Plans
-                        Checkout
+                        if isInline {
+                            Checkout
+                            LegalLinks
+                        }
                     }
                     .padding(.vertical, 8)
                 }
                 .defaultScrollAnchor(.center, for: .alignment)
                 .scrollIndicators(.hidden)
                 .scrollBounceBehavior(.basedOnSize)
+
+                if !isInline {
+                    Checkout
+                    LegalLinks
+                }
             }
-            .padding(.horizontal, 22)
+            .padding(.horizontal, isCompact ? 16 : 22)
+            .frame(maxWidth: 540)
+            .frame(maxWidth: .infinity)
         }
         .background { PhotoCleanerBackground() }
         .onAppear {
             if !hasAppeared { ProductMetrics.record(.paywallShown) }
             hasAppeared = true
         }
-        .task(id: scenePhase) {
-            suggestions = nil
-            let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
-            guard
-                scenePhase == .active,
-                status == .authorized || status == .limited
-            else { return }
-
-            if let firstPlan {
-                suggestions = firstPlan.count > 0 ? firstPlan : nil
-                return
-            }
-            let snapshot = await MediaLibrarySnapshot.fetch(includeAlbums: false)
-            let session = await SwipeSessionStore().load()
-            let plan = await SmartCleanPlan.prepare(
-                catalog: snapshot.catalog, keeping: (session?.idsKept ?? []).union((session?.later ?? [:]).keys),
-                marked: session?.idsMarked ?? [],
-                protectFavorites: UserDefaults.standard.object(forKey: "protectFavorites") as? Bool ?? true
-            )
-            guard
-                !Task.isCancelled,
-                plan.count > 0,
-                PHPhotoLibrary.authorizationStatus(for: .readWrite) == status
-            else { return }
-
-            withAnimation(isMotionReduced ? nil : .easeOut(duration: 0.3)) { suggestions = plan }
-        }
+        .task(id: scenePhase) { await loadSuggestions() }
         .onReceive(store.messages) { message = $0 }
         .alert("PhotoCleaner Pro", isPresented: Binding(
             get: { message != nil },
@@ -128,14 +118,14 @@ struct SubscriptionView: View {
     }
 
     @ViewBuilder
-    private func introduction(height: CGFloat) -> some View {
+    private func introduction(isCompact: Bool) -> some View {
         VStack(spacing: 12) {
             let layout = sizeText.isAccessibilitySize
                 ? AnyLayout(VStackLayout(spacing: 9))
                 : AnyLayout(HStackLayout(spacing: 9))
             layout {
                 Text("PhotoCleaner")
-                    .font(.system(.largeTitle, design: .rounded, weight: .heavy))
+                    .font(.system(isCompact ? .title2 : .title, design: .rounded, weight: .heavy))
                 Text("PRO")
                     .foregroundStyle(.white)
                     .font(.system(.headline, design: .rounded, weight: .heavy))
@@ -148,27 +138,56 @@ struct SubscriptionView: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
 
-            SubscriptionDemo(focus: focus, height: min(112, max(76, height * 0.13)))
-                .id(focus)
+            if let suggestions {
+                preview(suggestions)
+            } else {
+                SubscriptionDemo(focus: focus, height: isCompact ? 78 : 100)
+                    .id(focus)
+            }
 
-            VStack(alignment: .leading, spacing: 6) {
-                if let suggestions {
-                    Label(suggestions.volume.bytes > 0 ? "\(suggestions.volume.title) to review" : "^[\(suggestions.count) item](inflect: true) to review",
-                          systemImage: "sparkles")
-                        .font(.headline.bold())
-                    ForEach(suggestions.suggestions.prefix(1)) { suggestion in
-                        Label("\(suggestion.kind.title) · \(suggestion.items.count)", systemImage: suggestion.kind.symbol)
-                    }
-                } else {
+            if !isCompact {
+                VStack(alignment: .leading, spacing: 6) {
                     ForEach(focus.benefits.filter { $0 != highlightedBenefit }, id: \.rawValue) { benefit in
                         Label(LocalizedStringKey(benefit.rawValue), systemImage: benefit.symbol)
                     }
                 }
+                .labelStyle(SubscriptionBenefitStyle())
+                .font(.subheadline.weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
             }
-            .labelStyle(SubscriptionBenefitStyle())
-            .font(.subheadline.weight(.medium))
+        }
+    }
+
+    @ViewBuilder
+    private func preview(_ plan: SmartCleanPlan) -> some View {
+        HStack(spacing: 16) {
+            if !sizeText.isAccessibilitySize {
+                Image(systemName: "photo.stack.fill")
+                    .font(.title.bold())
+                    .foregroundStyle(.white)
+                    .frame(width: 58, height: 58)
+                    .background(theme.color.gradient, in: .rect(cornerRadius: 18))
+                    .accessibilityHidden(true)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("From your recent photos and videos")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(theme.light)
+                Text(plan.volume.bytes > 0 ? "\(plan.volume.title) to review" : "^[\(plan.count) item](inflect: true) to review")
+                    .font(.system(.title2, design: .rounded, weight: .heavy))
+                if let suggestion = focus.getSuggestions(for: plan).first {
+                    Label("\(suggestion.kind.title) · \(suggestion.items.count)", systemImage: suggestion.kind.symbol)
+                        .font(.subheadline.weight(.medium))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
         }
+        .padding(16)
+        .photoGlass(in: .rect(cornerRadius: 26), tint: theme.color.opacity(0.1))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("subscription-recent")
     }
 
     @ViewBuilder
@@ -220,14 +239,17 @@ struct SubscriptionView: View {
 
     @ViewBuilder
     private var Checkout: some View {
-        VStack(spacing: 10) {
-            if let selected {
+        if let selected {
+            VStack(spacing: 8) {
                 if store.hasPendingPurchase {
                     Label("Awaiting purchase approval", systemImage: "clock")
                         .font(.headline)
                 } else {
                     if let trial = selected.trial {
                         SubscriptionTimeline(trial: trial, price: selected.price)
+                    } else {
+                        Text(selected.price)
+                            .font(.subheadline.weight(.semibold))
                     }
                     Button {
                         Task { await store.purchase(selected, using: purchase) }
@@ -237,7 +259,10 @@ struct SubscriptionView: View {
                         } else {
                             HStack {
                                 Text(selected.trial == nil ? "Subscribe" : "Start free trial")
-                                Image(systemName: "arrow.right")
+                                    .fixedSize(horizontal: false, vertical: true)
+                                if !sizeText.isAccessibilitySize {
+                                    Image(systemName: "arrow.right").accessibilityHidden(true)
+                                }
                             }
                         }
                     }
@@ -245,39 +270,80 @@ struct SubscriptionView: View {
                     .disabled(store.isProcessing)
                     .accessibilityIdentifier("subscription-purchase")
 
-                    Text(getBillingText(selected))
+                    Text("Auto-renews until canceled.")
                         .font(.footnote)
-                        .multilineTextAlignment(.center)
                         .foregroundStyle(PhotoCleanerStyle.secondaryText)
                 }
             }
-
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 24) { LegalLinks }
-                    .fixedSize(horizontal: true, vertical: false)
-                VStack(spacing: 12) { LegalLinks }
-            }
-            .font(.footnote.weight(.medium))
-            .foregroundStyle(theme.light)
             .multilineTextAlignment(.center)
-            .padding(.vertical, 9)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, 10)
         }
     }
 
     @ViewBuilder
     private var LegalLinks: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 24) { Links }
+                .fixedSize(horizontal: true, vertical: false)
+            HStack(spacing: 18) {
+                Link("Terms", destination: ReleaseConfiguration.terms)
+                    .accessibilityLabel("Terms of Use")
+                Link("Privacy", destination: ReleaseConfiguration.privacy)
+                    .accessibilityLabel("Privacy Policy")
+            }
+            .padding(.vertical, 12)
+            .fixedSize(horizontal: true, vertical: false)
+            VStack(spacing: 0) { Links }
+        }
+        .font(.footnote.weight(.medium))
+        .foregroundStyle(theme.light)
+        .multilineTextAlignment(.center)
+    }
+
+    @ViewBuilder
+    private var Links: some View {
         Link("Terms of Use", destination: ReleaseConfiguration.terms)
+            .padding(.vertical, 12)
         Link("Privacy Policy", destination: ReleaseConfiguration.privacy)
+            .padding(.vertical, 12)
     }
 
     /*
-     MARK: - Helpers
+     MARK: - Actions
      */
 
-    private func getBillingText(_ option: SubscriptionOption) -> String {
-        let billing = option.trial.map { String(localized: "\($0), then \(option.price).") } ?? "\(option.price)."
-        let savings = option.savings.map { String(localized: " Save \($0)% vs. monthly.") } ?? ""
-        return String(localized: "\(billing)\(savings)\nAuto-renews until canceled.")
+    private func loadSuggestions() async {
+        if scenePhase == .inactive { return }
+        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        guard
+            !isPrivateReview,
+            scenePhase == .active,
+            status == .authorized || status == .limited
+        else {
+            suggestions = nil
+            return
+        }
+
+        guard
+            suggestions == nil
+        else { return }
+
+        if let firstPlan {
+            suggestions = firstPlan.count > 0 ? firstPlan : nil
+            return
+        }
+
+        guard
+            let plan = await FirstReviewSample.loadRecentPlan(),
+            !Task.isCancelled,
+            plan.count > 0,
+            PHPhotoLibrary.authorizationStatus(for: .readWrite) == status
+        else { return }
+
+        withAnimation(isMotionReduced ? nil : .easeOut(duration: 0.3)) {
+            suggestions = plan
+        }
     }
 }
 

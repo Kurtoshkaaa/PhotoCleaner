@@ -13,7 +13,7 @@ enum HomeBlock: String, CaseIterable {
         let saved = value.split(separator: "|").compactMap { Self(rawValue: String($0)) }
         if saved.isEmpty {
             return focus == .organize
-                ? [.actions, .today, .groups, .reports, .memories]
+                ? [.today, .actions, .groups, .memories, .reports]
                 : [.today, .actions, .groups, .reports, .memories]
         }
         return saved + allCases.filter { !saved.contains($0) }

@@ -12,6 +12,7 @@ struct FirstReviewView: View {
     @Environment(\.cleanerTheme) private var theme
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
+    @AppStorage(CleanupFocus.key) private var focus: CleanupFocus = .space
     @State private var plan: SmartCleanPlan?
     @State private var count = 0
     @State private var isScanning = true
@@ -31,7 +32,7 @@ struct FirstReviewView: View {
                     if let plan {
                         if plan.count > 0 {
                             VStack(spacing: 14) {
-                                ForEach(plan.suggestions) { suggestion in
+                                ForEach(focus.getSuggestions(for: plan)) { suggestion in
                                     row(suggestion)
                                 }
                             }
@@ -91,7 +92,10 @@ struct FirstReviewView: View {
                     )
                 }
                 .accessibilityHidden(true)
-            if let plan {
+            if
+                let plan,
+                plan.count > 0 || !isScanning
+            {
                 Text(plan.volume.bytes > 0 ? plan.volume.title : plan.count.formatted())
                     .font(.system(.largeTitle, design: .rounded, weight: .black))
                     .contentTransition(.numericText())
@@ -174,7 +178,7 @@ struct FirstReviewView: View {
     }
 }
 
-private nonisolated enum FirstReviewSample {
+nonisolated enum FirstReviewSample {
 
     /*
      MARK: - Actions
@@ -187,10 +191,17 @@ private nonisolated enum FirstReviewSample {
         options.fetchLimit = 240
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         let assets = PHAsset.fetchAssets(with: options)
+        let albumsProtected = PhotoProtection.load().albumIDs
         var items: [PhotoItem] = []
         for index in 0..<assets.count {
             if Task.isCancelled { return [] }
             let asset = assets.object(at: index)
+            if !albumsProtected.isEmpty {
+                let albums = PHAssetCollection.fetchAssetCollectionsContaining(asset, with: .album, options: nil)
+                if (0..<albums.count).contains(where: { albumsProtected.contains(albums.object(at: $0).localIdentifier) }) {
+                    continue
+                }
+            }
             if asset.mediaType == .image || asset.mediaType == .video {
                 items.append(PhotoItem(asset: asset, bytes: PhotoItem.getSize(asset)))
             }
@@ -198,11 +209,34 @@ private nonisolated enum FirstReviewSample {
         return items
     }
 
+    // A returning visitor only needs recent suggestions. Reuse matching scan records
+    // without fetching the entire library or starting another image analysis.
     @concurrent
-    static func prepare(_ items: [PhotoItem], scan: ScanResult?) async -> SmartCleanPlan {
-        let albums = PhotoProtection.load().albumIDs.isEmpty ? [] : MediaCatalog.fetchAlbums(items)
+    static func loadRecentPlan() async -> SmartCleanPlan? {
+        let items = await recent()
+        guard
+            !items.isEmpty,
+            !Task.isCancelled
+        else { return nil }
+
+        let scan = MediaLibrarySnapshot.loadSavedScan(for: items)
+        let session = await SwipeSessionStore().load()
+        guard
+            !Task.isCancelled
+        else { return nil }
+
+        return await prepare(items, scan: scan, session: session)
+    }
+
+    @concurrent
+    static func prepare(_ items: [PhotoItem], scan: ScanResult?, session: SwipeSession? = nil) async -> SmartCleanPlan {
         let sized = items.map { PhotoItem(asset: $0.asset, bytes: $0.bytes ?? scan?.sizes[$0.id]) }
-        let catalog = MediaCatalog(items: sized, albums: albums, scan: scan)
-        return await SmartCleanPlan.prepare(catalog: catalog, keeping: [], marked: [], protectFavorites: true)
+        let catalog = MediaCatalog(items: sized, albums: [], scan: scan)
+        return await SmartCleanPlan.prepare(
+            catalog: catalog,
+            keeping: (session?.idsKept ?? []).union((session?.later ?? [:]).keys),
+            marked: session?.idsMarked ?? [],
+            protectFavorites: UserDefaults.standard.object(forKey: "protectFavorites") as? Bool ?? true
+        )
     }
 }

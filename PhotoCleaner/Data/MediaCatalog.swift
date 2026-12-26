@@ -114,11 +114,6 @@ nonisolated struct MediaCatalog {
     private(set) var months: [MediaSection] = []
     private(set) var years: [MediaSection] = []
     private(set) var albums: [MediaSection] = []
-    var photoFraction: Double? {
-        let photos = volumes[.photos]?.bytes ?? 0
-        let total = photos + (volumes[.videos]?.bytes ?? 0)
-        return total > 0 ? Double(photos) / Double(total) : nil
-    }
 
     private(set) var day = Calendar.current.startOfDay(for: Date())
 

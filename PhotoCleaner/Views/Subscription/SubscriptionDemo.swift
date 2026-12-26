@@ -45,7 +45,8 @@ struct SubscriptionDemo: View {
                     .foregroundStyle(theme.light)
 
                 if isCompression {
-                    Text("Compression").font(.headline)
+                    Text(isVideo ? "Shrink large videos" : "Make room for new photos")
+                        .font(.headline)
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 6) {
                             Text(original)

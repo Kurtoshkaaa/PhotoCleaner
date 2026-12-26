@@ -39,7 +39,6 @@ struct SwipeCard: View {
     let swipeAction: (SwipeSession.Decision) -> Void
 
     @Environment(\.isPrivateReview) private var isPrivateReview
-    @Environment(\.isPhotoGlassEnabled) private var isGlassEnabled
     @Environment(\.dynamicTypeSize) private var sizeText
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @GestureState(resetTransaction: Transaction(animation: .snappy(duration: 0.25)))
@@ -93,6 +92,16 @@ struct SwipeCard: View {
         else { return nil }
 
         return Feedback(decision: isVertical ? nil : (isKeeping ? .keep : .trash), tint: tint, strength: strength)
+    }
+
+    private var verticalOffset: CGFloat {
+        guard
+            !isMotionReduced,
+            decision == nil
+        else { return 0 }
+
+        if isVertical { return canPerformShortcut ? translation.height * 0.44 : 0 }
+        return min(20, max(-20, translation.height * 0.22))
     }
 
     /*
@@ -152,7 +161,7 @@ struct SwipeCard: View {
                 .rotation3DEffect(.degrees(isMotionReduced || isFocused ? 0 : -2 * depth), axis: (x: 1, y: 0, z: 0))
                 .animation(isMotionReduced ? nil : .easeOut(duration: 0.22), value: isRevealed)
                 .rotationEffect(.degrees(isMotionReduced ? 0 : offset / max(width, 1) * 12))
-                .offset(x: isMotionReduced ? 0 : offset, y: isVertical && canPerformShortcut && !isMotionReduced ? translation.height * 0.44 : 0)
+                .offset(x: isMotionReduced ? 0 : offset, y: verticalOffset)
                 .onChange(of: feedback) {
                     if isCurrent { updateFeedbackAction(feedback) }
                 }
@@ -183,69 +192,34 @@ struct SwipeCard: View {
     @ViewBuilder
     private var PhotoOverlay: some View {
         ZStack(alignment: .bottomLeading) {
-            LinearGradient(colors: [.clear, .black.opacity(isFocused ? 0.18 : 0.8)], startPoint: .init(x: 0.5, y: 0.72), endPoint: .bottom)
+            LinearGradient(colors: [.clear, .black.opacity(isFocused ? 0 : 0.64)], startPoint: .init(x: 0.5, y: 0.76), endPoint: .bottom)
                 .contentShape(.rect)
                 .gesture(
                     TapGesture(count: 2).onEnded { previewAction(true) }
-                        .exclusively(before: TapGesture().onEnded {
-                            if isFocused {
-                                toggleControlsAction()
-                            } else {
-                                previewAction(false)
-                            }
-                        })
+                        .exclusively(before: TapGesture().onEnded { toggleControlsAction() })
                 )
                 .onLongPressGesture { previewAction(true) }
                 .allowsHitTesting(isReady && !isPrivateReview)
-                .accessibilityHidden(true)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Photo from \(photo.dateTitle), \(photo.detailTitle)")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { toggleControlsAction() }
+                .accessibilityAction(named: "Toggle zoom") { previewAction(true) }
+                .accessibilityIdentifier("swipe-photo")
+                .accessibilityHidden(!isReady || isPrivateReview)
 
-            HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(photo.dateTitle)
-                            .font(.title3.bold())
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.5)
-                        if photo.isLive {
-                            Image(systemName: "livephoto")
-                        } else if photo.isVideo {
-                            Image(systemName: "play.fill")
-                        }
-                        if photo.isFavorite {
-                            Image(systemName: "heart.fill")
-                                .accessibilityLabel("Favorite")
-                        }
-                    }
-                    if !sizeText.isAccessibilitySize {
-                        Text(photo.detailTitle)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.6)
-                            .monospacedDigit()
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.white.opacity(0.8))
-                    }
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .photoGlass(in: .rect(cornerRadius: 20), tint: isGlassEnabled ? nil : PhotoCleanerStyle.surface)
-                .allowsHitTesting(false)
+            LinearGradient(
+                colors: [tint.opacity(0.38), .clear],
+                startPoint: isVertical ? .top : movesRight ? .leading : .trailing,
+                endPoint: .center
+            )
+            .opacity(strength)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
 
-                Spacer(minLength: 10)
-
-                Button("View full photo", systemImage: "arrow.up.left.and.arrow.down.right") { previewAction(false) }
-                    .labelStyle(.iconOnly)
-                    .buttonBorderShape(.circle)
-                    .photoControlStyle()
-                    .controlSize(.large)
-                    .disabled(!isReady)
-            }
-            .foregroundStyle(.white)
-            .padding(14)
-            .opacity(isFocused ? 0 : 1)
-            .allowsHitTesting(!isFocused)
-            .accessibilityHidden(isFocused)
+            PhotoMetadata
         }
-        .overlay(alignment: movesRight ? .topLeading : .topTrailing) {
+        .overlay(alignment: isVertical ? .top : movesRight ? .topLeading : .topTrailing) {
             Label(title, systemImage: symbol)
                 .font(.title3.bold())
                 .foregroundStyle(.white)
@@ -254,12 +228,65 @@ struct SwipeCard: View {
                 .photoGlass(in: .capsule, tint: tint)
                 .overlay { Capsule().strokeBorder(.white.opacity(0.85), lineWidth: 2) }
                 .scaleEffect(isMotionReduced ? 1 : 0.78 + 0.22 * strength)
-                .rotationEffect(.degrees(isMotionReduced ? 0 : (movesRight ? -9 : 9) * strength))
+                .rotationEffect(.degrees(isMotionReduced || isVertical ? 0 : (movesRight ? -9 : 9) * strength))
                 .padding(20)
                 .padding(.top, isFocused ? 98 : 0)
                 .opacity(strength)
                 .accessibilityHidden(true)
         }
+    }
+
+    @ViewBuilder
+    private var PhotoMetadata: some View {
+        HStack {
+            HStack(spacing: 6) {
+                if photo.isFavorite {
+                    Image(systemName: "heart.fill")
+                        .accessibilityLabel("Favorite")
+                }
+                if photo.isLive {
+                    Image(systemName: "livephoto")
+                } else if photo.isVideo {
+                    Image(systemName: "play.fill")
+                }
+
+                ViewThatFits(in: .horizontal) {
+                    if !sizeText.isAccessibilitySize {
+                        HStack(spacing: 8) {
+                            Text(photo.dateTitle)
+                            if photo.isVideo {
+                                Text(photo.durationTitle).monospacedDigit()
+                            } else if let bytes = photo.bytes {
+                                Text(bytes.fileSizeTitle).monospacedDigit()
+                            }
+                        }
+                        .fixedSize()
+                    }
+                    Text(photo.dateTitle).minimumScaleFactor(0.6)
+                }
+            }
+            .font(.subheadline.weight(.semibold))
+            .lineLimit(1)
+            .padding(.horizontal, 13)
+            .padding(.vertical, 9)
+            .photoGlass(in: .capsule)
+            .allowsHitTesting(false)
+
+            Spacer(minLength: 10)
+
+            Button("View full photo", systemImage: "arrow.up.left.and.arrow.down.right") { previewAction(false) }
+                .labelStyle(.iconOnly)
+                .buttonBorderShape(.circle)
+                .photoControlStyle()
+                .controlSize(.large)
+                .disabled(!isReady)
+        }
+        .foregroundStyle(.white)
+        .environment(\.colorScheme, .dark)
+        .padding(14)
+        .opacity(isFocused ? 0 : 1 - strength)
+        .allowsHitTesting(!isFocused)
+        .accessibilityHidden(isFocused)
     }
 
     /*

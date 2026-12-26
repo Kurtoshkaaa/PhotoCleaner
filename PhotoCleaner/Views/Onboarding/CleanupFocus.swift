@@ -46,14 +46,14 @@ enum CleanupFocus: String, CaseIterable, Identifiable {
     }
 
     var steps: [OnboardingState] {
-        let demos: [OnboardingState] = switch self {
-        case .space: [.smartClean, .swiping, .compression]
-        case .similar: [.battle, .swiping, .smartClean]
-        case .videos: [.compression, .smartClean, .swiping]
-        case .screenshots: [.screenshots, .swiping, .smartClean]
-        case .organize: [.swiping, .smartClean, .compression]
+        let demo: OnboardingState = switch self {
+        case .space: .smartClean
+        case .similar: .battle
+        case .videos: .compression
+        case .screenshots: .screenshots
+        case .organize: .swiping
         }
-        return [.goal] + demos + [.permissions]
+        return [.goal, demo, .permissions]
     }
 
     var benefits: [Benefit] {
@@ -97,5 +97,24 @@ enum CleanupFocus: String, CaseIterable, Identifiable {
             case .new: "photo.badge.plus"
             }
         }
+    }
+
+    /*
+     MARK: - Helpers
+     */
+
+    func getSuggestions(for plan: SmartCleanPlan) -> [SmartCleanPlan.Suggestion] {
+        let categories: Set<CollectionKind> = switch self {
+        case .similar: [.similar, .duplicates]
+        case .videos: [.large, .recordings]
+        case .screenshots: [.screenshots]
+        case .space, .organize: []
+        }
+        guard
+            !categories.isEmpty
+        else { return plan.suggestions }
+
+        return plan.suggestions.filter { categories.contains($0.kind) }
+            + plan.suggestions.filter { !categories.contains($0.kind) }
     }
 }

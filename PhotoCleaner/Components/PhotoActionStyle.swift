@@ -22,13 +22,14 @@ struct PhotoActionStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.headline.bold())
+            .multilineTextAlignment(.center)
             .foregroundStyle(.white)
             .padding(.horizontal, 12)
             .padding(.vertical, 17)
             .frame(maxWidth: .infinity)
             .environment(\.colorScheme, .dark)
             .photoGlass(in: .capsule, tint: tint, isInteractive: true)
-            .shadow(color: tint.opacity(0.25), radius: 12, y: 5)
+            .shadow(color: tint.opacity(isEnabled ? 0.18 : 0), radius: 9, y: 4)
             .contentShape(.capsule)
             .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
             .offset(y: configuration.isPressed && !isMotionReduced ? 2 : 0)

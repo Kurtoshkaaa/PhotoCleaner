@@ -1,3 +1,4 @@
+import Photos
 import SwiftUI
 
 struct DeletionImpactView: View {
@@ -56,13 +57,16 @@ struct DeletionImpactView: View {
                     Label("Delete ^[\(safety.ids.count) item](inflect: true)", systemImage: "trash.fill")
                 }
                 .buttonStyle(PhotoActionStyle(isDestructive: true))
+                .accessibilityIdentifier("impact-delete")
                 .padding(18)
                 .disabled(safety.request.revision != library.reviewRevision)
                 .confirmationDialog("Delete from your library?", isPresented: $isConfirming, titleVisibility: .visible) {
                     Button("Delete", role: .destructive, action: confirmAction)
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    if safety.request.isSessionOnly {
+                    if !safety.groups.isEmpty {
+                        Text("Your selection includes potentially important items. Make sure you have checked them.")
+                    } else if safety.request.isSessionOnly {
                         Text("Only items from this session will be deleted. Other items will stay in Review.")
                     } else {
                         Text("You can recover deleted photos in the Photos app.")
@@ -109,10 +113,12 @@ struct DeletionImpactView: View {
     @ViewBuilder
     private var Summary: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("Accessible items left", systemImage: "photo.stack.fill")
+            Label(library.status == .limited ? "Accessible items left" : "Remaining in Photos", systemImage: "photo.stack.fill")
             Text(safety.countRemaining, format: .number)
                 .font(.system(.largeTitle, design: .rounded, weight: .heavy))
-            Label("Protected · \(safety.countProtected)", systemImage: "shield.fill")
+            if safety.countProtected > 0 {
+                Label("Protected · \(safety.countProtected)", systemImage: "shield.fill")
+            }
             if safety.request.isSessionOnly {
                 Text("Only items from this session will be deleted. Other items will stay in Review.")
                     .font(.footnote)

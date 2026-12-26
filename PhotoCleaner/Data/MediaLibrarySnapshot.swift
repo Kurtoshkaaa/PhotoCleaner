@@ -45,8 +45,20 @@ nonisolated struct MediaLibrarySnapshot {
                 return make(items: items, scan: ScanResult(items: items, records: records, isPartial: true))
             }
         }
-        let saved = try? JSONDecoder().decode(ScanResult.self, from: Data(contentsOf: file))
-        return make(items: items, scan: saved?.refreshed(for: items), includeAlbums: includeAlbums)
+        return make(items: items, scan: loadSavedScan(for: items), includeAlbums: includeAlbums)
+    }
+
+    // Reuse the compact scan summary. A preview doesn't need the raw analysis
+    // journal, which can contain image samples for the entire photo library.
+    static func loadSavedScan(for items: [PhotoItem]) -> ScanResult? {
+        guard
+            !Task.isCancelled,
+            let data = try? Data(contentsOf: file, options: .mappedIfSafe),
+            let saved = try? JSONDecoder().decode(ScanResult.self, from: data),
+            !Task.isCancelled
+        else { return nil }
+
+        return saved.refreshed(for: items)
     }
 
     @concurrent

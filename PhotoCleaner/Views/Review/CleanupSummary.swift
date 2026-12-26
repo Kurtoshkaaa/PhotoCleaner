@@ -39,11 +39,8 @@ struct CleanupSummary: View {
                 }
                 Statistics
 
-                if
-                    let before = result.before,
-                    let after = result.after
-                {
-                    storage(before: before, after: after)
+                if let storage = result.storage {
+                    storageSummary(storage)
                 }
 
                 Text("Items stay in Recently Deleted. Free space may update later.")
@@ -92,13 +89,10 @@ struct CleanupSummary: View {
                 .frame(width: 68, height: 68)
                 .padding(10)
                 .background {
-                    if
-                        let before = result.before,
-                        let after = result.after
-                    {
+                    if let storage = result.storage {
                         Circle().stroke(.secondary.opacity(0.18), lineWidth: 5)
                         Circle()
-                            .trim(from: 0, to: hasAppeared ? after.fraction : before.fraction)
+                            .trim(from: 0, to: hasAppeared ? storage.fraction : 0)
                             .stroke(AngularGradient(colors: [theme.light, .mint, theme.light], center: .center),
                                     style: StrokeStyle(lineWidth: 5, lineCap: .round))
                             .rotationEffect(.degrees(-90))
@@ -184,50 +178,22 @@ struct CleanupSummary: View {
     }
 
     @ViewBuilder
-    private func storage(before: StorageSnapshot, after: StorageSnapshot) -> some View {
-        let layout = sizeText.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 14)) : AnyLayout(HStackLayout(spacing: 18))
-        VStack(alignment: .leading, spacing: 12) {
-            Label("Free space on this device", systemImage: "internaldrive")
+    private func storageSummary(_ snapshot: StorageSnapshot) -> some View {
+        // Free capacity changes independently while Photos moves items to Recently Deleted.
+        VStack(alignment: .leading, spacing: 9) {
+            Label("iPhone storage", systemImage: "internaldrive")
                 .font(.subheadline.bold())
-            if after.free > before.free {
-                let gain = after.free - before.free
-                Text("Free space increased by \(gain.fileSizeTitle)")
-                    .font(.subheadline.bold())
-                if gain >= 6_000_000 {
-                    Text("About \(gain / 3_000_000) photos at 3 MB each")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            layout {
-                storageBar("Before", snapshot: before, color: .primary.opacity(0.65))
-                storageBar("Now", snapshot: after, color: theme.light)
-            }
+            ProgressView(value: snapshot.fraction)
+                .tint(theme.light)
+                .accessibilityHidden(true)
+            Text("\(snapshot.free.fileSizeTitle) free of \(snapshot.total.fileSizeTitle)")
+                .font(.subheadline.monospacedDigit())
+                .foregroundStyle(PhotoCleanerStyle.secondaryText)
         }
         .multilineTextAlignment(.leading)
+        .accessibilityElement(children: .combine)
         .padding(16)
         .photoGlass(in: .rect(cornerRadius: 26))
-    }
-
-    @ViewBuilder
-    private func storageBar(_ title: LocalizedStringKey, snapshot: StorageSnapshot, color: Color) -> some View {
-        let fraction = Double(snapshot.free) / Double(max(1, snapshot.total))
-        VStack(spacing: 5) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.footnote)
-                    .foregroundStyle(PhotoCleanerStyle.secondaryText)
-                Text(snapshot.free.fileSizeTitle)
-                    .font(.system(.headline, design: .rounded, weight: .bold))
-                    .monospacedDigit()
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-            ProgressView(value: hasAppeared ? min(1, max(0, fraction)) : 0)
-                .tint(color)
-                .animation(isMotionReduced ? nil : .easeOut(duration: 0.85), value: hasAppeared)
-                .accessibilityHidden(true)
-        }
     }
 
     /*

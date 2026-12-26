@@ -32,7 +32,7 @@ struct PrivateReviewButton: View {
             Image(systemName: isEnabled ? "eye.slash.fill" : "eye")
                 .font(.body.weight(.semibold))
                 .foregroundStyle(isEnabled ? Color.white : .primary)
-                .frame(width: 46, height: 46)
+                .frame(width: 44, height: 44)
                 .photoGlass(in: .circle, tint: isEnabled ? theme.color : nil, isInteractive: true)
         }
         .buttonStyle(.plain)

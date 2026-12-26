@@ -33,7 +33,7 @@ struct SubscriptionRow: View {
                 if let detail {
                     Text(detail)
                         .font(.caption.weight(.medium))
-                        .foregroundStyle(PhotoCleanerStyle.secondaryText)
+                        .foregroundStyle(isSelected ? .white : theme.light)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -41,7 +41,7 @@ struct SubscriptionRow: View {
         }
         .environment(\.colorScheme, isSelected ? .dark : scheme)
         .padding(.horizontal, 16)
-        .padding(.vertical, 14)
+        .padding(.vertical, 13)
         .frame(maxWidth: .infinity)
         .photoGlass(in: .rect(cornerRadius: 21), tint: isSelected ? theme.color.mix(with: .black, by: 0.16) : nil, isInteractive: true)
         .overlay {
@@ -97,7 +97,8 @@ struct SubscriptionRow: View {
                 .font(.caption.bold())
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
-                .background(.primary.opacity(0.12), in: .capsule)
+                .foregroundStyle(isSelected ? .white : theme.light)
+                .background((isSelected ? Color.white : theme.color).opacity(0.16), in: .capsule)
         }
     }
 

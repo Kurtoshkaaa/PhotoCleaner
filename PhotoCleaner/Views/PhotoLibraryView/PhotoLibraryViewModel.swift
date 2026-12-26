@@ -8,8 +8,7 @@ struct CleanupResult {
     let count: Int
     let kept: Int
     let volume: MediaVolume
-    let before: StorageSnapshot?
-    let after: StorageSnapshot?
+    let storage: StorageSnapshot?
 }
 
 @MainActor
@@ -774,7 +773,6 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
         let shouldResumeInterruptedScan = scanProgress != nil || shouldResumeScan
         stopScan()
         taskRefresh?.cancel()
-        let before = StorageSnapshot.read()
         let volume = MediaVolume(ids.compactMap(getItem))
         let kept = session.countKept
         isDeleting = true
@@ -803,7 +801,7 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
                 Task { [weak self] in self?.startScan() }
             }
             hasAppliedSnapshot = true
-            return CleanupResult(count: assets.count, kept: kept, volume: volume, before: before, after: storage)
+            return CleanupResult(count: assets.count, kept: kept, volume: volume, storage: storage)
         } catch let error as PHPhotosError where error.code == .userCancelled {
             return nil
         } catch {

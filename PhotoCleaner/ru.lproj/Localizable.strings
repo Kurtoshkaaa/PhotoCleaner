@@ -395,6 +395,7 @@
 "Tap a photo to preview it. Items in Trash stay in Photos until you delete them in Review." = "Коснитесь снимка, чтобы открыть его. Файлы из корзины остаются в приложении «Фото», пока вы не подтвердите удаление.";
 "Tap an item to preview it or %@ to keep it." = "Нажмите на снимок, чтобы открыть его, или на %@, чтобы оставить.";
 "Terms of Use" = "Условия использования";
+"Terms" = "Условия";
 "The original changed or is no longer available. Please select it again." = "Оригинал изменился или больше недоступен. Выберите его снова.";
 "Theme" = "Тема";
 "This Month" = "Этот месяц";
@@ -1012,7 +1013,8 @@
 "Staying in these groups" = "Останутся в этих группах";
 "Items removed from albums" = "Сколько уйдёт из альбомов";
 "What will remain" = "Что останется";
-"Accessible items left" = "Останется среди доступных файлов";
+"Accessible items left" = "Из доступных останется";
+"Remaining in Photos" = "Останется в медиатеке";
 "Protected · %lld" = "Под защитой · %lld";
 
 "Resources" = "Ресурсы";
@@ -1093,3 +1095,17 @@
 
 "Staying in Photos" = "Останутся в «Фото»";
 "Selected for deletion" = "Выбрано для удаления";
+"Review before deleting · %lld" = "Проверить перед удалением · %lld";
+"Choose a goal to try a quick example." = "Выберите цель, и мы покажем, как начать.";
+"Tap the copy you’d keep. The other goes to the trash for review. Nothing is deleted without your confirmation." = "Нажмите на копию, которую хотите оставить. Вторая попадёт в корзину. Снимки удаляются только после подтверждения.";
+"Tap the groups of screenshots you’d keep. These samples won’t change your library." = "Отметьте группы скриншотов, которые хотите оставить. Это пример — ваша медиатека не изменится.";
+"From your recent photos and videos" = "Среди недавних фото и видео";
+"Auto-renews until canceled." = "Продлевается автоматически до отмены.";
+"Calendar" = "Календарь";
+"Videos & compression" = "Видео и сжатие";
+"Screenshots & text" = "Скриншоты и текст";
+"Pin up to four tools to Home." = "Закрепите до четырёх инструментов на главной.";
+"Search tools" = "Поиск инструментов";
+"Quick Clean · %lld" = "Быстрая очистка · %lld";
+"More actions" = "Другие действия";
+"Tap to hide or show controls. Hold or double-tap to zoom." = "Коснитесь фото, чтобы скрыть или вернуть кнопки. Удерживайте фото или коснитесь дважды для увеличения.";

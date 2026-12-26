@@ -3,6 +3,14 @@ import SwiftUI
 struct SwipeView: View {
 
     /*
+     MARK: - Display
+     */
+
+    private enum DisplayMode {
+        case deck, inspection, cinema
+    }
+
+    /*
      MARK: - Properties
      */
 
@@ -37,7 +45,7 @@ struct SwipeView: View {
     @GestureState private var undoDistance = 0.0
     @State private var undoOrigin: SwipeSession.Decision?
     @State private var isShowingHistory = false
-    @State private var isFocusMode = false
+    @State private var displayMode = DisplayMode.deck
     @State private var areControlsHidden = false
     @State private var groupBattle: MediaSection?
     @State private var itemAlbum: PhotoItem?
@@ -45,11 +53,11 @@ struct SwipeView: View {
     @State private var accents: [String: Color] = [:]
     @State private var feedback: SwipeCard.Feedback?
 
-    private var isFocused: Bool { isFocusMode && !library.photosVisible.isEmpty }
+    private var isFocused: Bool { displayMode != .deck && !library.photosVisible.isEmpty }
 
     private var canHideControls: Bool {
         guard
-            isFocused,
+            !isPrivateReview,
             !isVoiceOverEnabled,
             !sizeText.isAccessibilitySize,
             session.timeRemaining == nil,
@@ -60,7 +68,10 @@ struct SwipeView: View {
         return true
     }
 
-    private var shouldHideControls: Bool { canHideControls && areControlsHidden }
+    private var shouldHideControls: Bool { canHideControls && (displayMode == .inspection || areControlsHidden) }
+    private var shouldStartCinemaDelay: Bool {
+        displayMode == .cinema && canHideControls && !areControlsHidden && canRunTimer
+    }
 
     private var canRunTimer: Bool {
         guard
@@ -104,7 +115,7 @@ struct SwipeView: View {
             .opacity(0.38 + strength * 0.34)
     }
 
-    private var durationUndo: Double { isMotionReduced ? 0.12 : 0.36 }
+    private var durationUndo: Double { isMotionReduced ? 0.12 : 0.32 }
 
     private var undoTransition: AnyTransition {
         guard
@@ -112,17 +123,9 @@ struct SwipeView: View {
             let undoOrigin
         else { return .opacity }
 
-        if
-            undoOrigin == .trash,
-            !isFocused
-        {
-            return .scale(scale: 0.18, anchor: .bottomTrailing)
-                .combined(with: .offset(y: 96))
-                .combined(with: .opacity)
-        }
-
-        return .move(edge: undoOrigin.goesRight(isReversed: isReversed) ? .trailing : .leading)
-            .combined(with: .scale(scale: 0.94, anchor: .bottom))
+        let wasMovingRight = undoOrigin.goesRight(isReversed: isReversed)
+        return .move(edge: wasMovingRight ? .trailing : .leading)
+            .combined(with: .scale(scale: 0.94, anchor: wasMovingRight ? .bottomTrailing : .bottomLeading))
             .combined(with: .opacity)
     }
 
@@ -135,7 +138,7 @@ struct SwipeView: View {
      */
 
     var body: some View {
-        PhotoPage(title: "Swipe", isHeaderVisible: !isFocused, glow: photoGlow) {
+        PhotoPage(title: "Swipe", isHeaderVisible: !isFocused, glow: photoGlow, spacing: 10) {
             if library.photos.isEmpty {
                 ContentUnavailableView {
                     DeckArtwork(symbol: "photo.stack.fill")
@@ -186,8 +189,15 @@ struct SwipeView: View {
                         }
                     }
                     .overlay {
-                        if isFocused { cinemaControls(for: photo) }
+                        if
+                            isFocused,
+                            !shouldHideControls
+                        {
+                            cinemaControls(for: photo)
+                                .transition(.opacity)
+                        }
                     }
+                    .animation(isMotionReduced ? nil : .easeInOut(duration: 0.22), value: shouldHideControls)
                     .transition(.asymmetric(insertion: undoTransition, removal: .identity))
                     .task(id: photo.id) { await library.measureIfNeeded(photo) }
                     .task(id: photo.id) {
@@ -235,11 +245,9 @@ struct SwipeView: View {
             countPreloaded = 0
         }
         .fullScreenCover(item: $previewNext) { PhotoPreview(photo: $0, isInspecting: true) }
-        .task(id: canHideControls && !areControlsHidden && canRunTimer) {
+        .task(id: shouldStartCinemaDelay) {
             guard
-                canHideControls,
-                !areControlsHidden,
-                canRunTimer
+                shouldStartCinemaDelay
             else { return }
 
             do {
@@ -273,10 +281,21 @@ struct SwipeView: View {
             } catch {}
         }
         .onChange(of: session.batch?.timerID) { isTimerPaused = false }
-        .onChange(of: session.idsVisible.first) {
+        .onChange(of: session.idsVisible.first) { _, identifier in
             if phase == .active { countPreloaded = MediaBudget.preloadCount }
             feedback = nil
-            if session.idsVisible.isEmpty { isFocusMode = false }
+            if
+                identifier == nil || displayMode == .inspection
+            {
+                displayMode = .deck
+                areControlsHidden = false
+            }
+        }
+        .onChange(of: navigation.sectionSelected) {
+            if navigation.sectionSelected != .swipe {
+                displayMode = .deck
+                areControlsHidden = false
+            }
         }
         .sheet(item: $itemCompression) { item in
             NavigationStack {
@@ -351,9 +370,7 @@ struct SwipeView: View {
                     decision: isCurrent ? decision : nil,
                     setReadyAction: { setReady($0, for: item.id) },
                     canSkip: session.canSkip,
-                    toggleControlsAction: {
-                        if canHideControls { areControlsHidden.toggle() }
-                    },
+                    toggleControlsAction: { toggleControls(for: item) },
                     previewAction: { zoom in
                         isZoomed = zoom
                         photoPreview = item
@@ -399,8 +416,8 @@ struct SwipeView: View {
     @ViewBuilder
     private func cinemaControls(for photo: PhotoItem) -> some View {
         VStack(spacing: 8) {
-            ProgressLine
             VStack(alignment: .leading, spacing: 10) {
+                ProgressLine
                 ProgressHeader
                 battleLink(for: photo)
             }
@@ -411,9 +428,6 @@ struct SwipeView: View {
                     .ignoresSafeArea(edges: .top)
                     .allowsHitTesting(false)
             }
-            .opacity(shouldHideControls ? 0 : 1)
-            .allowsHitTesting(!shouldHideControls)
-            .accessibilityHidden(shouldHideControls)
 
             Spacer(minLength: 0)
 
@@ -425,13 +439,9 @@ struct SwipeView: View {
                         .ignoresSafeArea(edges: .bottom)
                         .allowsHitTesting(false)
                 }
-                .opacity(shouldHideControls ? 0 : 1)
-                .allowsHitTesting(!shouldHideControls)
-                .accessibilityHidden(shouldHideControls)
         }
         .padding(.top, 8)
         .environment(\.colorScheme, .dark)
-        .animation(isMotionReduced ? nil : .easeInOut(duration: 0.22), value: shouldHideControls)
     }
 
     @ViewBuilder
@@ -462,7 +472,7 @@ struct SwipeView: View {
 
     @ViewBuilder
     private var ProgressHeader: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 6) {
             HStack(spacing: 6) {
                 if isFocused {
                     Button("Exit cinema mode", systemImage: "xmark", action: toggleFocus)
@@ -484,6 +494,7 @@ struct SwipeView: View {
                         .lineLimit(1)
                     }
                     .photoControlStyle()
+                    .controlSize(.large)
                     .accessibilityLabel(title)
                 }
 
@@ -493,28 +504,12 @@ struct SwipeView: View {
                     SwipeTimerButton(timerID: timerID, canRun: canRunTimer, isPaused: $isTimerPaused)
                         .id(timerID)
                         .layoutPriority(1)
-                } else if isFocused {
-                    Text("\(session.countReviewed) / \(session.ids.count)")
-                        .font(.subheadline.bold())
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                        .accessibilityLabel("\(session.countReviewed) of \(session.ids.count) reviewed")
-                } else if !sizeText.isAccessibilitySize && !isFilmstripEnabled {
-                    UpcomingPhotos
+                } else {
+                    DecisionCounts
                 }
 
                 if isFocused {
                     Spacer(minLength: 0)
-                } else {
-                    Button("Decision history", systemImage: "clock.arrow.circlepath") {
-                        isShowingHistory = true
-                    }
-                    .labelStyle(.iconOnly)
-                    .photoControlStyle()
-                    .controlSize(.large)
-                    .buttonBorderShape(.circle)
-                    .disabled(session.idsHistory.isEmpty)
                 }
 
                 PhotoMenu
@@ -526,11 +521,9 @@ struct SwipeView: View {
                 if library.ledger.hasGoal {
                     GoalMeter(ledger: library.ledger, selected: library.volumeMarked.bytes)
                 } else {
-                    DecisionCounts
+                    ProgressLine
                 }
             }
-
-            if !isFocused { ProgressLine }
         }
         .animation(isMotionReduced ? nil : .snappy(duration: 0.24), value: session.countReviewed)
     }
@@ -539,6 +532,11 @@ struct SwipeView: View {
     private var PhotoMenu: some View {
         if let item = library.photosVisible.first {
             Menu {
+                Button("Decision history", systemImage: "clock.arrow.circlepath") {
+                    isShowingHistory = true
+                }
+                .disabled(session.idsHistory.isEmpty)
+
                 Menu("Later", systemImage: "clock") {
                     ForEach([1, 7, 30], id: \.self) { days in
                         Button(days == 1 ? "Tomorrow" : days == 7 ? "In a week" : "In 30 days") {
@@ -556,10 +554,6 @@ struct SwipeView: View {
                         isZoomed = false
                         photoPreview = item
                     }
-                    Button("Decision history", systemImage: "clock.arrow.circlepath") {
-                        isShowingHistory = true
-                    }
-                    .disabled(session.idsHistory.isEmpty)
                 }
 
                 Divider()
@@ -586,30 +580,44 @@ struct SwipeView: View {
 
     @ViewBuilder
     private var DecisionCounts: some View {
-        HStack(spacing: 14) {
-            ViewThatFits(in: .horizontal) {
-                Text("\(session.countReviewed) of \(session.ids.count) reviewed")
-                Text("\(session.countReviewed)/\(session.ids.count)")
+        HStack(spacing: 12) {
+            if
+                !isFocused,
+                !isFilmstripEnabled,
+                !sizeText.isAccessibilitySize
+            {
+                UpcomingPhotos
             }
-            .foregroundStyle(.secondary)
-            .accessibilityLabel("\(session.countReviewed) of \(session.ids.count) reviewed")
 
-            Spacer(minLength: 0)
+            Text("\(session.countReviewed)/\(session.ids.count)")
+                .minimumScaleFactor(0.6)
+                .layoutPriority(1)
+                .accessibilityLabel("\(session.countReviewed) of \(session.ids.count) reviewed")
+                .accessibilityIdentifier("swipe-progress")
 
-            ViewThatFits(in: .horizontal) {
-                Label(library.volumeMarked.title, systemImage: "trash.fill")
-                Label("\(session.idsMarked.count)", systemImage: "trash.fill")
+            if
+                !isFocused,
+                isFilmstripEnabled,
+                !sizeText.isAccessibilitySize
+            {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        Label(library.volumeMarked.title, systemImage: "trash.fill")
+                            .foregroundStyle(PhotoCleanerStyle.pink)
+                        Label("\(session.countKept)", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(theme.light)
+                    }
+                    .fixedSize()
+                    Label("\(session.idsMarked.count)", systemImage: "trash.fill")
+                        .foregroundStyle(PhotoCleanerStyle.pink)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(session.idsMarked.count) in trash, \(library.volumeMarked.title)")
+                .accessibilityValue("\(session.countKept) kept")
             }
-            .foregroundStyle(PhotoCleanerStyle.pink)
-            .accessibilityLabel("\(session.idsMarked.count) in trash, \(library.volumeMarked.title)")
-
-            Label("\(session.countKept)", systemImage: "checkmark.circle.fill")
-                .foregroundStyle(theme.light)
-                .accessibilityLabel("\(session.countKept) kept")
         }
         .font(sizeText.isAccessibilitySize ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
         .lineLimit(1)
-        .minimumScaleFactor(0.5)
         .monospacedDigit()
         .contentTransition(.numericText())
     }
@@ -662,86 +670,46 @@ struct SwipeView: View {
 
     @ViewBuilder
     private var SessionSummary: some View {
-        ScrollView {
-            VStack(spacing: 18) {
-                if session.ids.isEmpty {
-                    DeckArtwork(symbol: "photo.stack")
-                    Text("Nothing to swipe")
-                        .font(.system(.title, design: .rounded, weight: .bold))
-                    Text("Try another collection. Protected favorites stay out of swipe sessions.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    let kept = session.getRecentDecisions(limit: 5, onlyKept: true).compactMap(library.getItem)
-                    SessionFinish(
-                        title: session.isTimeUp ? "Time’s up!" : "All caught up!",
-                        subtitle: session.title,
-                        symbol: session.timeRemaining != nil ? "timer" : session.isQuick ? "bolt.fill" : "checkmark",
-                        countKept: session.countKept,
-                        countMarked: session.countMarked,
-                        total: session.ids.count,
-                        highlights: kept
-                    )
-                    .scaleEffect(isMotionReduced || isSummaryVisible ? 1 : 0.92)
-                    .animation(isMotionReduced ? nil : .spring(duration: 0.45), value: isSummaryVisible)
-                }
-
-                if
-                    session.isQuick,
-                    !session.nextQuick.isEmpty
-                {
-                    Button("Next \(session.nextQuick.count) photos", systemImage: "bolt.fill", action: library.startQuick)
-                        .buttonStyle(PhotoActionStyle())
-                }
-
-                if
-                    session.isTimeUp,
-                    session.countReviewed < session.ids.count
-                {
-                    Button("Another minute", systemImage: "timer") {
-                        library.startTimedSession(session.ids.filter { !session.isReviewed($0) })
+        VStack(spacing: 14) {
+            ScrollView {
+                VStack(spacing: 18) {
+                    if session.ids.isEmpty {
+                        DeckArtwork(symbol: "photo.stack")
+                        Text("Nothing to swipe")
+                            .font(.system(.title, design: .rounded, weight: .bold))
+                        Text("Try another collection. Protected favorites stay out of swipe sessions.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        let kept = session.getRecentDecisions(limit: 5, onlyKept: true).compactMap(library.getItem)
+                        SessionFinish(
+                            title: session.isTimeUp ? "Time’s up!" : "All caught up!",
+                            subtitle: session.title,
+                            symbol: session.timeRemaining != nil ? "timer" : session.isQuick ? "bolt.fill" : "checkmark",
+                            countKept: session.countKept,
+                            countMarked: session.countMarked,
+                            total: session.ids.count,
+                            highlights: kept
+                        )
+                        .scaleEffect(isMotionReduced || isSummaryVisible ? 1 : 0.92)
+                        .animation(isMotionReduced ? nil : .spring(duration: 0.45), value: isSummaryVisible)
                     }
-                    .buttonStyle(PhotoActionStyle())
                 }
-
-                if !session.idsMarked.isEmpty {
-                    Button("Review trash", systemImage: "trash", action: navigation.showReview)
-                        .buttonStyle(PhotoActionStyle())
-                }
-
-                Button("Change collection", systemImage: "line.3.horizontal.decrease") {
-                    isChoosingSession = true
-                }
-                .photoControlStyle()
-                .controlSize(.large)
-
-                if !session.idsHistory.isEmpty {
-                    Button("Decision history", systemImage: "clock.arrow.circlepath") {
-                        isShowingHistory = true
-                    }
-                    .photoControlStyle()
-                    .controlSize(.large)
-                }
-
-                if session.countKept > 0 {
-                    Button("Start over", systemImage: "arrow.clockwise", action: library.startOver)
-                        .photoControlStyle()
-                        .controlSize(.large)
-                }
-
-                if
-                    session.canUndo,
-                    !session.isTimeUp
-                {
-                    Button("Undo last swipe", systemImage: "arrow.uturn.backward", action: undoSwipe)
-                        .photoControlStyle()
-                        .controlSize(.large)
-                }
+                .multilineTextAlignment(.center)
+                .padding(.vertical, 12)
             }
-            .multilineTextAlignment(.center)
-            .padding(.vertical, 20)
+            .defaultScrollAnchor(.center, for: .alignment)
+            .scrollIndicators(.hidden)
+
+            /*
+             */
+
+            SessionFinishActions(
+                chooseSessionAction: { isChoosingSession = true },
+                openHistoryAction: { isShowingHistory = true },
+                undoAction: undoSwipe
+            )
+            .padding(.bottom, 12)
         }
-        .defaultScrollAnchor(.center, for: .alignment)
-        .scrollIndicators(.hidden)
         .onAppear { isSummaryVisible = true }
         .onDisappear { isSummaryVisible = false }
         .sensoryFeedback(.success, trigger: isSummaryVisible) { _, visible in
@@ -766,10 +734,35 @@ struct SwipeView: View {
         }
     }
 
+    private func toggleControls(for photo: PhotoItem) {
+        guard
+            decision == nil,
+            undoOrigin == nil,
+            photo.id == session.idsVisible.first
+        else { return }
+
+        if
+            displayMode == .cinema,
+            canHideControls
+        {
+            areControlsHidden.toggle()
+        } else if
+            displayMode == .deck,
+            !canHideControls
+        {
+            isZoomed = false
+            photoPreview = photo
+        } else {
+            withAnimation(isMotionReduced ? nil : .snappy(duration: 0.25)) {
+                displayMode = isFocused ? .deck : .inspection
+            }
+        }
+    }
+
     private func toggleFocus() {
         areControlsHidden = false
         withAnimation(isMotionReduced ? nil : .snappy(duration: 0.28)) {
-            isFocusMode.toggle()
+            displayMode = isFocused ? .deck : .cinema
         }
     }
 

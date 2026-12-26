@@ -22,6 +22,7 @@ struct PhotoImage: View {
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @State private var image: UIImage?
     @State private var request: PHImageRequestID?
+    @State private var requestGeneration = 0
     @State private var hasFailed = false
 
     /*
@@ -78,7 +79,8 @@ struct PhotoImage: View {
                     .scaledToFill()
                     .frame(width: size.width, height: size.height)
                     .clipped()
-                    .blur(radius: 28, opaque: true)
+                    .blur(radius: 28)
+                    .background(PhotoCleanerStyle.background)
                     .overlay { Color.black.opacity(0.35) }
 
                 source
@@ -101,6 +103,9 @@ struct PhotoImage: View {
         else { return }
 
         hasFailed = false
+        // Also identify failed downloads whose result carries no PhotoKit request ID.
+        requestGeneration &+= 1
+        let generation = requestGeneration
         let options = PHImageRequestOptions()
         options.deliveryMode = .highQualityFormat
         options.resizeMode = .fast
@@ -118,13 +123,12 @@ struct PhotoImage: View {
         ) { image, info in
             guard
                 info?[PHImageCancelledKey] as? Bool != true,
-                info?[PHImageResultIsDegradedKey] as? Bool != true,
-                let identifier = info?[PHImageResultRequestIDKey] as? PHImageRequestID
+                info?[PHImageResultIsDegradedKey] as? Bool != true
             else { return }
 
             Task { @MainActor in
                 guard
-                    request == identifier
+                    requestGeneration == generation
                 else { return }
 
                 self.image = image
@@ -140,7 +144,7 @@ struct PhotoImage: View {
 
                 let sampled = await PhotoAccent.sample(source)
                 guard
-                    request == identifier
+                    requestGeneration == generation
                 else { return }
 
                 accent?.wrappedValue = sampled
@@ -156,6 +160,7 @@ struct PhotoImage: View {
     }
 
     private func cancelRequest() {
+        requestGeneration &+= 1
         if let request {
             PHImageManager.default().cancelImageRequest(request)
         }

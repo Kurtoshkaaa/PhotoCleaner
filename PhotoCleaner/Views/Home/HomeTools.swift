@@ -21,7 +21,9 @@ struct HomeTools: View {
     var body: some View {
         let routes = HomeTool.getPins(pins, focus: focus)
         VStack(alignment: .leading, spacing: 10) {
-            let header = sizeText.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+            let header = sizeText >= .xxLarge
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+                : AnyLayout(HStackLayout())
             header {
                 Text("Quick actions")
                     .font(.system(.headline, design: .rounded, weight: .bold))

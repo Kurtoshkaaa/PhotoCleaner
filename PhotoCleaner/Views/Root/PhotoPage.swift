@@ -11,6 +11,8 @@ struct PhotoPage<Content: View>: View {
     let title: LocalizedStringKey
     var isHeaderVisible = true
     var glow: Color?
+    var spacing: CGFloat = 16
+    var hasBrandMark = false
     @ViewBuilder let content: Content
 
     @Environment(\.dynamicTypeSize) private var textSize
@@ -28,7 +30,7 @@ struct PhotoPage<Content: View>: View {
      */
 
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: spacing) {
 
             /*
              */
@@ -84,7 +86,7 @@ struct PhotoPage<Content: View>: View {
                 {
                     PhotoImage(photo: image, style: .thumbnail)
                         .id(image.id)
-                        .blur(radius: 52, opaque: true)
+                        .blur(radius: 52)
                         .opacity(0.14)
                         .clipped()
                         .ignoresSafeArea()
@@ -104,6 +106,7 @@ struct PhotoPage<Content: View>: View {
     private var Header: some View {
         HStack(spacing: 9) {
             if
+                hasBrandMark,
                 !textSize.isAccessibilitySize,
                 library.scanProgress == nil,
                 !library.isWaitingForEnergy
@@ -111,14 +114,14 @@ struct PhotoPage<Content: View>: View {
                 Image(.splashLogo)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 46, height: 46)
+                    .frame(width: 40, height: 40)
                     .accessibilityHidden(true)
             }
 
             Text(title)
-                .font(.system(.title, design: .rounded, weight: .heavy))
-                .lineLimit(1)
-                .minimumScaleFactor(0.48)
+                .font(.system(hasBrandMark ? .title : .title2, design: .rounded, weight: .bold))
+                .lineLimit(textSize.isAccessibilitySize ? 2 : 1)
+                .minimumScaleFactor(0.72)
                 .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 .accessibilityAddTraits(.isHeader)
 
@@ -144,17 +147,20 @@ struct PhotoPage<Content: View>: View {
             PrivateReviewButton()
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
 
-            Button("Settings", systemImage: "gearshape.fill") {
+            Button {
                 navigation.isSettingsPresented = true
+            } label: {
+                Image(systemName: "gearshape.fill")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .frame(width: 44, height: 44)
+                    .photoGlass(in: .circle, isInteractive: true)
             }
-            .labelStyle(.iconOnly)
-            .foregroundStyle(.primary)
-            .photoControlStyle()
-            .buttonBorderShape(.circle)
-            .controlSize(.large)
+            .accessibilityLabel("Settings")
+            .buttonStyle(.plain)
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
-        .padding(.top, 6)
+        .padding(.top, hasBrandMark ? 6 : 2)
     }
 
     /*

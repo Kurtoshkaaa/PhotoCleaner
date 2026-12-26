@@ -401,6 +401,7 @@
 "Tap a photo to preview it. Items in Trash stay in Photos until you delete them in Review." = "Toca una foto para previsualizarla. Los elementos de la papelera seguirán en Fotos hasta que confirmes su eliminación.";
 "Tap an item to preview it or %@ to keep it." = "Toca un elemento para previsualizarlo o toca %@ para conservarlo.";
 "Terms of Use" = "Condiciones de uso";
+"Terms" = "Condiciones";
 "The original changed or is no longer available. Please select it again." = "El original ha cambiado o ya no está disponible. Vuelve a seleccionarlo.";
 "Theme" = "Tema";
 "This Month" = "Este mes";
@@ -1016,7 +1017,8 @@
 "Staying in these groups" = "Se conservan en estos grupos";
 "Items removed from albums" = "Elementos que perderá cada álbum";
 "What will remain" = "Qué se conservará";
-"Accessible items left" = "Quedarán en la fototeca accesible";
+"Accessible items left" = "Elementos accesibles restantes";
+"Remaining in Photos" = "Quedarán en la fototeca";
 "Protected · %lld" = "Protegidos · %lld";
 
 "Resources" = "Recursos";
@@ -1097,3 +1099,17 @@
 
 "Staying in Photos" = "Se conservarán en Fotos";
 "Selected for deletion" = "Selección para eliminar";
+"Review before deleting · %lld" = "Revisar antes de eliminar · %lld";
+"Choose a goal to try a quick example." = "Elige un objetivo para probar un ejemplo rápido.";
+"Tap the copy you’d keep. The other goes to the trash for review. Nothing is deleted without your confirmation." = "Toca la copia que quieras conservar. La otra irá a la papelera para que la revises. Nada se elimina sin tu confirmación.";
+"Tap the groups of screenshots you’d keep. These samples won’t change your library." = "Toca los grupos de capturas que quieras conservar. Es un ejemplo y no afectará a tu fototeca.";
+"From your recent photos and videos" = "De tus fotos y vídeos recientes";
+"Auto-renews until canceled." = "Se renueva automáticamente hasta que canceles.";
+"Calendar" = "Calendario";
+"Videos & compression" = "Vídeos y compresión";
+"Screenshots & text" = "Capturas y texto";
+"Pin up to four tools to Home." = "Fija hasta cuatro herramientas en Inicio.";
+"Search tools" = "Buscar herramientas";
+"Quick Clean · %lld" = "Limpieza rápida · %lld";
+"More actions" = "Más acciones";
+"Tap to hide or show controls. Hold or double-tap to zoom." = "Toca la foto para mostrar u ocultar los controles. Mantén pulsado o toca dos veces para ampliar.";

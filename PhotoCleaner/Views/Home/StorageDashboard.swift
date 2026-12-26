@@ -25,7 +25,7 @@ struct StorageDashboard: View {
                         navigation.destination = "storage"
                     } label: {
                         layout {
-                            StorageRing(snapshot: storage, isCompact: true, split: library.catalog.photoFraction)
+                            StorageRing(snapshot: storage)
                             VStack(alignment: .leading, spacing: 5) {
                                 Text("iPhone storage").font(.headline)
                                 Text("\(storage.free.fileSizeTitle) free of \(storage.total.fileSizeTitle)")
@@ -55,7 +55,6 @@ struct StorageDashboard: View {
                 /*
                  */
 
-                Divider().overlay(.white.opacity(0.22))
                 if library.ledger.hasGoal {
                     Button { isChoosingGoal = true } label: {
                         GoalMeter(ledger: library.ledger, selected: library.volumeMarked.bytes)
@@ -63,6 +62,7 @@ struct StorageDashboard: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("space-goal")
                 }
+                Divider().overlay(.white.opacity(0.2))
             }
             .foregroundStyle(.white)
             .animation(isMotionReduced ? nil : .snappy, value: storage.free)

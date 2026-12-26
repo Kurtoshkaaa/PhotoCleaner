@@ -189,12 +189,15 @@ struct ReviewView: View {
                 if library.isDeleting {
                     ProgressView()
                         .tint(.white)
+                } else if idsSelected.count > 1 {
+                    Label("Review before deleting · \(idsSelected.count)", systemImage: "checklist")
+                        .labelStyle(PhotoDecisionLabelStyle())
                 } else {
                     Label("Delete ^[\(idsSelected.count) item](inflect: true)", systemImage: "trash.fill")
                         .labelStyle(PhotoDecisionLabelStyle())
                 }
             }
-            .buttonStyle(PhotoActionStyle(isDestructive: true))
+            .buttonStyle(PhotoActionStyle(isDestructive: idsSelected.count == 1))
             .disabled(current == nil || library.isDeleting)
             .accessibilityIdentifier("review-delete")
             .confirmationDialog(

@@ -14,11 +14,19 @@ struct SmartCleanCard: View {
 
     @State private var isChoosingGoal = false
     let focus: CleanupFocus
+    let isResuming: Bool
+    let quick: [PhotoItem]
     let openAction: (HomeTool) -> Void
     let previewAction: (SmartCleanPlan) -> Void
 
     private var plan: SmartCleanPlan { library.smartClean }
     private var needsScan: Bool { library.scan?.categories == nil || library.scan?.isPartial == true }
+    private var isReviewPrimary: Bool {
+        if isResuming { return true }
+        if quick.isEmpty { return false }
+        if focus == .organize { return true }
+        return priority == nil && plan.count == 0 && !needsScan && !library.isScanPaused && library.scanProgress == nil
+    }
 
     private var priority: (kind: CollectionKind, tool: HomeTool)? {
         let collections = library.catalog.collections
@@ -44,26 +52,41 @@ struct SmartCleanCard: View {
         VStack(alignment: .leading, spacing: 15) {
             StorageDashboard(isChoosingGoal: $isChoosingGoal)
 
-            if let progress = library.scanProgress {
+            if isReviewPrimary {
+                SwipeReview
+                if let progress = library.scanProgress {
+                    progressView(progress)
+                } else {
+                    secondaryActions(hasPlan: plan.count > 0, canScan: needsScan || library.isScanPaused)
+                }
+            } else if let progress = library.scanProgress {
                 Overview
                 progressView(progress)
+                QuickLink
             } else if let priority {
                 highlight(priority.kind, tool: priority.tool)
+                let hasItems = library.catalog.collections[priority.kind]?.isEmpty == false
+                secondaryActions(hasPlan: plan.count > 0, canScan: hasItems && (needsScan || library.isScanPaused))
             } else {
                 Overview
-                Actions
+                if plan.count > 0 {
+                    primaryButton("Review items", symbol: "arrow.right", identifier: "smart-review") {
+                        previewAction(plan)
+                    }
+                    secondaryActions(hasPlan: false, canScan: needsScan || library.isScanPaused)
+                } else {
+                    ScanButton
+                    QuickLink
+                }
             }
         }
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
-        .padding(19)
+        .padding(18)
         .background {
             RoundedRectangle(cornerRadius: 30)
                 .fill(.linearGradient(colors: [theme.color, theme.color.mix(with: PhotoCleanerStyle.surface, by: 0.7), PhotoCleanerStyle.surface],
                                       startPoint: .topLeading, endPoint: .bottomTrailing))
-            RadialGradient(colors: [PhotoCleanerStyle.pink.opacity(0.32), .clear],
-                           center: .trailing, startRadius: 3, endRadius: 185)
-                .clipShape(.rect(cornerRadius: 30))
         }
         .overlay {
             RoundedRectangle(cornerRadius: 30)
@@ -73,6 +96,35 @@ struct SmartCleanCard: View {
         .sheet(isPresented: $isChoosingGoal) { SpaceGoalView() }
         .animation(isMotionReduced ? nil : .snappy(duration: 0.28), value: plan.volume.bytes)
         .animation(isMotionReduced ? nil : .smooth, value: priority?.kind)
+    }
+
+    @ViewBuilder
+    private var SwipeReview: some View {
+        let session = library.session
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(isResuming ? session.title : String(localized: "Quick Clean"))
+                    .font(.system(.title2, design: .rounded, weight: .bold))
+                    .accessibilityAddTraits(.isHeader)
+                if isResuming {
+                    Text("\(session.countReviewed) of \(session.ids.count) reviewed")
+                        .font(.subheadline.weight(.medium))
+                    ProgressView(value: Double(session.countReviewed), total: Double(max(1, session.ids.count)))
+                        .tint(.white)
+                        .accessibilityHidden(true)
+                } else {
+                    Text("^[\(quick.count) photo](inflect: true) to review")
+                        .font(.subheadline.weight(.medium))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if !sizeText.isAccessibilitySize {
+                HomePreviews(items: isResuming ? library.photosVisible : quick)
+            }
+        }
+
+        primaryButton(isResuming ? "Resume" : "Start cleanup", symbol: "play.fill",
+                      identifier: isResuming ? "home-resume" : "home-quick", selectAction: openReview)
     }
 
     @ViewBuilder
@@ -98,7 +150,7 @@ struct SmartCleanCard: View {
                     .font(.system(size: 52, weight: .bold))
                     .foregroundStyle(.mint)
                     .accessibilityHidden(true)
-            } else if !sizeText.isAccessibilitySize {
+            } else if sizeText <= .xLarge {
                 if let suggestion = plan.suggestions.first {
                     HomePreviews(items: suggestion.items)
                 } else {
@@ -150,42 +202,12 @@ struct SmartCleanCard: View {
          */
 
         if items.isEmpty {
-            Button(action: openScan) {
-                Label(library.isScanPaused ? "Resume scan" : "Scan on device", systemImage: "viewfinder")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(.white)
-            .foregroundStyle(theme.color)
-            .controlSize(.large)
-            .accessibilityIdentifier("smart-scan")
+            ScanButton
         } else {
-            Button { openAction(tool) } label: {
-                Label(tool == .battle ? "Photo Battles" : "Review items", systemImage: tool == .battle ? "trophy.fill" : "arrow.right")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(.white)
-            .foregroundStyle(theme.color)
-            .controlSize(.large)
-            .accessibilityIdentifier("home-priority-\(tool.rawValue)")
-            if
-                plan.count > 0 || needsScan || library.isScanPaused
-            {
-                let layout = sizeText.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
-                layout {
-                    if plan.count > 0 {
-                        Button("Smart Clean", systemImage: "sparkles") { previewAction(plan) }
-                            .accessibilityIdentifier("smart-review")
-                    }
-                    if needsScan || library.isScanPaused {
-                        Button(library.isScanPaused ? "Resume" : "Scan", systemImage: "viewfinder", action: openScan)
-                            .accessibilityIdentifier("smart-scan")
-                    }
-                }
-                .font(.subheadline.bold())
-                .photoControlStyle()
-                .frame(maxWidth: .infinity)
+            primaryButton(tool == .battle ? "Photo Battles" : "Review items",
+                          symbol: tool == .battle ? "trophy.fill" : "arrow.right",
+                          identifier: "home-priority-\(tool.rawValue)") {
+                openAction(tool)
             }
         }
     }
@@ -225,75 +247,88 @@ struct SmartCleanCard: View {
         } else {
             Text("All caught up")
                 .font(.system(.title2, design: .rounded, weight: .bold))
-            let progress = library.session.progress
-            if progress.total > 0 {
-                Label("Level \(progress.level)", systemImage: "star.fill")
-                    .font(.subheadline.bold())
-                    .foregroundStyle(.yellow)
-                if let memory = library.catalog.collections[.memories]?.first {
-                    Button { navigation.destination = "memories" } label: {
-                        HStack(spacing: 10) {
-                            PhotoImage(photo: memory, style: .thumbnail)
-                                .frame(width: 44, height: 44)
-                                .clipShape(.rect(cornerRadius: 12))
-                            Text("On this day").font(.subheadline.bold())
-                            Image(systemName: "chevron.right").font(.caption)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                }
-            } else {
-                Text("No new suggestions.").font(.subheadline)
-            }
+            Text("No new suggestions.").font(.subheadline)
         }
     }
 
     @ViewBuilder
-    private var Actions: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) {
-                actionButtons(isStacked: false)
-            }
-            VStack(spacing: 10) {
-                actionButtons(isStacked: true)
-            }
+    private var ScanButton: some View {
+        primaryButton(library.isScanPaused ? "Resume scan" : needsScan ? "Scan on device" : "Rescan",
+                      symbol: "viewfinder", identifier: "smart-scan", selectAction: openScan)
+    }
+
+    @ViewBuilder
+    private func primaryButton(
+        _ title: LocalizedStringKey, symbol: String, identifier: String, selectAction: @escaping () -> Void
+    ) -> some View {
+        Button(action: selectAction) {
+            Label(title, systemImage: symbol)
+                .frame(maxWidth: .infinity)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .buttonStyle(.borderedProminent)
+        .tint(.white)
+        .foregroundStyle(theme.color)
         .controlSize(.large)
-        .font(.headline)
+        .accessibilityIdentifier(identifier)
     }
 
     @ViewBuilder
-    private func actionButtons(isStacked: Bool) -> some View {
-        Group {
-            if plan.count > 0 {
-                Button {
-                    previewAction(plan)
-                } label: {
-                    Label("Review items", systemImage: "arrow.right")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.white)
-                .foregroundStyle(theme.color)
-                .accessibilityIdentifier("smart-review")
+    private var QuickLink: some View {
+        if
+            !isReviewPrimary,
+            !quick.isEmpty
+        {
+            Button(action: openReview) {
+                Label("Quick Clean · \(quick.count)", systemImage: "play.fill")
+                    .font(.subheadline.bold())
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity)
+                    .contentShape(.rect)
             }
-
-            if plan.count == 0 || needsScan || library.isScanPaused {
-                Button(action: openScan) {
-                    Label(library.isScanPaused ? "Resume" : needsScan ? "Scan" : "Rescan",
-                          systemImage: library.isScanPaused ? "play.fill" : "viewfinder")
-                        .frame(maxWidth: isStacked || plan.count == 0 ? .infinity : nil)
-                }
-                .photoControlStyle()
-                .accessibilityIdentifier("smart-scan")
-            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("home-quick")
         }
-        .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func openScan() {
-        library.startScan()
-        openAction(.scan)
+    @ViewBuilder
+    private func secondaryActions(hasPlan: Bool, canScan: Bool) -> some View {
+        let hasQuickLink = !isReviewPrimary && !quick.isEmpty
+        if hasPlan || canScan {
+            let isStacked = sizeText > .xLarge
+            let layout = isStacked ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+            layout {
+                QuickLink
+                if
+                    hasQuickLink,
+                    !isStacked
+                {
+                    shortcuts(hasPlan: hasPlan, canScan: canScan)
+                        .labelStyle(.iconOnly)
+                        .controlSize(.large)
+                } else {
+                    shortcuts(hasPlan: hasPlan, canScan: canScan)
+                }
+            }
+            .font(.subheadline.bold())
+            .frame(maxWidth: .infinity)
+        } else {
+            QuickLink
+        }
+    }
+
+    @ViewBuilder
+    private func shortcuts(hasPlan: Bool, canScan: Bool) -> some View {
+        if hasPlan {
+            Button("Smart Clean", systemImage: "sparkles") { previewAction(plan) }
+                .accessibilityIdentifier("smart-review")
+                .photoControlStyle()
+        }
+        if canScan {
+            Button(library.isScanPaused ? "Resume scan" : "Scan", systemImage: "viewfinder", action: openScan)
+                .accessibilityIdentifier("smart-scan")
+                .photoControlStyle()
+        }
     }
 
     @ViewBuilder
@@ -302,7 +337,8 @@ struct SmartCleanCard: View {
             ProgressView(value: progress)
                 .tint(.white)
                 .accessibilityLabel("Scanning library")
-            HStack {
+            let layout = sizeText > .xLarge ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+            layout {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("\(library.scanCountProcessed) of \(library.photos.count) analyzed")
                         .font(.subheadline.bold())
@@ -312,13 +348,29 @@ struct SmartCleanCard: View {
                     }
                 }
                 .monospacedDigit()
-                Spacer()
-                Button("Library scan", systemImage: "arrow.up.left.and.arrow.down.right") { openAction(.scan) }
-                    .labelStyle(.iconOnly)
-                    .photoControlStyle()
-                Button("Pause", systemImage: "pause.fill", action: library.stopScan)
-                    .photoControlStyle()
+                if sizeText <= .xLarge { Spacer() }
+                HStack {
+                    Button("Library scan", systemImage: "arrow.up.left.and.arrow.down.right") { openAction(.scan) }
+                        .labelStyle(.iconOnly)
+                        .photoControlStyle()
+                    Button("Pause", systemImage: "pause.fill", action: library.stopScan)
+                        .photoControlStyle()
+                }
             }
         }
+    }
+
+    /*
+     MARK: - Actions
+     */
+
+    private func openReview() {
+        if !isResuming { library.startQuick() }
+        navigation.showSwipe()
+    }
+
+    private func openScan() {
+        library.startScan()
+        openAction(.scan)
     }
 }

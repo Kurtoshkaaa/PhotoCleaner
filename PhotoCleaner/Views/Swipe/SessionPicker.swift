@@ -12,6 +12,8 @@ struct SessionPicker: View {
     @Environment(\.cleanerTheme) private var theme
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var sizeText
+    @Environment(\.isPrivateReview) private var isPrivateReview
+    @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverEnabled
     @AppStorage("swipeReversed") private var isReversed = false
     @AppStorage("swipeUp") private var up = SwipeShortcut.favorite
     @AppStorage("swipeDown") private var down = SwipeShortcut.tomorrow
@@ -51,7 +53,17 @@ struct SessionPicker: View {
                         Text(isReversed ? "Swipe left to keep and right for trash." : "Swipe left for trash and right to keep.")
                         Label(LocalizedStringKey(up.rawValue), systemImage: "arrow.up")
                         Label(LocalizedStringKey(down.rawValue), systemImage: "arrow.down")
-                        Text("Hold or double-tap to zoom.")
+                        if isPrivateReview {
+                            Text("Hold to reveal")
+                        } else if
+                            !isVoiceOverEnabled,
+                            !sizeText.isAccessibilitySize,
+                            library.session.timeRemaining == nil
+                        {
+                            Text("Tap to hide or show controls. Hold or double-tap to zoom.")
+                        } else if !isVoiceOverEnabled {
+                            Text("Hold or double-tap to zoom.")
+                        }
                     }
                 }
 

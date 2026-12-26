@@ -34,12 +34,12 @@ enum OnboardingState: Int, CaseIterable {
         }
     }
 
-    func title(for focus: CleanupFocus) -> LocalizedStringKey {
+    var title: LocalizedStringKey {
         switch self {
         case .goal: "What would you like to do?"
-        case .smartClean: focus == .videos ? "Start with large videos" : "Make room for new photos"
+        case .smartClean: "Make room for new photos"
         case .swiping: "Sort photos with a swipe"
-        case .compression: focus == .videos ? "Shrink large videos" : "Shrink photos and videos"
+        case .compression: "Shrink large videos"
         case .battle: "Which shot would you keep?"
         case .screenshots: "Find what matters"
         case .permissions: "You choose what goes"
@@ -50,14 +50,12 @@ enum OnboardingState: Int, CaseIterable {
      MARK: - Helpers
      */
 
-    func getDescription(focus: CleanupFocus, isReversed: Bool, isReplay: Bool) -> LocalizedStringKey {
+    func getDescription(isReversed: Bool, isReplay: Bool) -> LocalizedStringKey {
         switch self {
         case .goal:
-            "Choose a priority to personalize your tour."
+            "Choose a goal to try a quick example."
         case .smartClean:
-            focus == .videos
-                ? "Compare similar videos in sync or save a shorter clip. The original stays until you choose to remove it."
-                : "Compare similar shots side by side. PhotoCleaner suggests the best one and finds exact duplicates."
+            "Tap the copy you’d keep. The other goes to the trash for review. Nothing is deleted without your confirmation."
         case .swiping:
             isReversed
                 ? "Swipe left to keep or right for the trash. Try it on these samples, then undo with the arrow."
@@ -67,7 +65,7 @@ enum OnboardingState: Int, CaseIterable {
         case .battle:
             "Tap a sample to pick your favorite. In a real battle, review every choice before anything goes to the trash."
         case .screenshots:
-            "Inspect bookings, chats and receipts on your device. Keep what you need before clearing old screenshots."
+            "Tap the groups of screenshots you’d keep. These samples won’t change your library."
         case .permissions:
             isReplay
                 ? "Photos are analyzed on this device. Review the trash and restore any photo before confirming deletion."

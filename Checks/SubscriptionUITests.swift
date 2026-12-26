@@ -198,8 +198,11 @@ final class SubscriptionUITests: XCTestCase {
         tabs.buttons["Review"].firstMatch.tap()
         let preview = app.buttons["review-delete"].firstMatch
         XCTAssertTrue(preview.wait(for: \.isEnabled, toEqual: true, timeout: 6))
+        XCTAssertTrue(preview.label.contains("Review before deleting"))
+        attachScreen("Review selection")
         preview.tap()
         XCTAssertTrue(app.navigationBars["What will remain"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["impact-delete"].isEnabled)
         attachScreen("Impact before deletion")
         app.buttons["Cancel"].firstMatch.tap()
         tabs.buttons["Swipe"].firstMatch.tap()
@@ -263,14 +266,155 @@ final class SubscriptionUITests: XCTestCase {
         XCTAssertTrue(catalog.exists)
         if !catalog.isHittable { app.swipeUp() }
         catalog.tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 4))
+        search.tap()
+        search.typeText("review later")
         let tool = app.buttons["tool-deferred"].firstMatch
         XCTAssertTrue(tool.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["tool-best"].waitForNonExistence(timeout: 3))
+        attachScreen("Filtered tools")
         if !tool.isHittable { app.swipeUp() }
         tool.tap()
         XCTAssertTrue(app.switches["Remind me"].firstMatch.waitForExistence(timeout: 6))
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(catalog.waitForExistence(timeout: 5))
         XCTAssertTrue(session.allTransactions().isEmpty)
+    }
+
+    func testPhotoTapSwipeResumeAndUndoAfterRelaunch() throws {
+        app.buttons["subscription-close"].tap()
+        let tabs = app.tabBars.firstMatch
+        XCTAssertTrue(tabs.waitForExistence(timeout: 8))
+        let review = tabs.buttons["Review"].firstMatch
+        let badge = review.value as? String
+        tabs.buttons["Swipe"].firstMatch.tap()
+        let photo = app.descendants(matching: .any)["swipe-photo"].firstMatch
+        guard
+            photo.waitForExistence(timeout: 6)
+        else { throw XCTSkip("Requires two available test photos and standard text size.") }
+
+        let frameInitial = photo.frame
+        let labelInitial = photo.label
+        let controls = app.buttons["Photo actions"].firstMatch
+        attachScreen("Photo before swipe")
+        photo.tap()
+        XCTAssertTrue(controls.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(photo.waitForExistence(timeout: 3))
+        XCTAssertGreaterThan(photo.frame.height, frameInitial.height)
+        attachScreen("Unobstructed photo")
+        photo.tap()
+        XCTAssertTrue(controls.waitForExistence(timeout: 4))
+        XCTAssertEqual(photo.label, labelInitial)
+        photo.swipeLeft()
+        let undo = app.buttons["Undo last swipe"].firstMatch
+        XCTAssertTrue(undo.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        guard
+            photo.waitForExistence(timeout: 4)
+        else {
+            undo.tap()
+            throw XCTSkip("Requires a second photo.")
+        }
+
+        XCTAssertEqual(photo.frame.height, frameInitial.height, accuracy: 1)
+        XCTAssertEqual(photo.frame.width, frameInitial.width, accuracy: 1)
+        XCTAssertNotEqual(review.value as? String, badge)
+        attachScreen("Next photo")
+        tabs.buttons["Home"].firstMatch.tap()
+        let resume = app.buttons["home-resume"].firstMatch
+        XCTAssertTrue(resume.waitForExistence(timeout: 6))
+        attachScreen("Resume session")
+        background()
+        app.terminate()
+        app.launch()
+        completeOnboardingIfNeeded()
+        app.buttons["subscription-close"].tap()
+        XCTAssertTrue(resume.waitForExistence(timeout: 8))
+        resume.tap()
+        XCTAssertTrue(undo.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        undo.tap()
+        XCTAssertTrue(photo.wait(for: \.label, toEqual: labelInitial, timeout: 6))
+        XCTAssertEqual(review.value as? String, badge)
+    }
+
+    func testFinishSessionKeepsUndoWithinReach() throws {
+        app.buttons["subscription-close"].tap()
+        let tabs = app.tabBars.firstMatch
+        XCTAssertTrue(tabs.waitForExistence(timeout: 8))
+        tabs.buttons["Swipe"].firstMatch.tap()
+        let progress = app.staticTexts["swipe-progress"].firstMatch
+        guard
+            progress.waitForExistence(timeout: 5),
+            progress.label.hasPrefix("0 of "),
+            let total = Int(progress.label.split(separator: " ").dropFirst(2).first ?? ""),
+            (1...12).contains(total)
+        else { throw XCTSkip("Requires a fresh session with 1–12 local test images.") }
+
+        let photo = app.descendants(matching: .any)["swipe-photo"].firstMatch
+        let undo = app.buttons["Undo last swipe"].firstMatch
+        var frameInitial: CGRect?
+        for index in 0..<total {
+            XCTAssertTrue(progress.wait(for: \.label, toEqual: "\(index) of \(total) reviewed", timeout: 5))
+            XCTAssertTrue(photo.waitForExistence(timeout: 5))
+            if let frameInitial {
+                XCTAssertEqual(photo.frame.height, frameInitial.height, accuracy: 1)
+                XCTAssertEqual(photo.frame.width, frameInitial.width, accuracy: 1)
+            } else {
+                frameInitial = photo.frame
+            }
+            if index == 3 || index == 4 {
+                attachScreen("Swipe sample \(index)")
+            }
+            photo.swipeRight()
+        }
+
+        let more = app.buttons["swipe-finish-more"].firstMatch
+        XCTAssertTrue(more.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(undo.isHittable)
+        XCTAssertLessThan(undo.frame.maxY, tabs.frame.minY)
+        attachScreen("Session complete")
+        for index in (0..<total).reversed() {
+            XCTAssertTrue(undo.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            undo.tap()
+            XCTAssertTrue(progress.wait(for: \.label, toEqual: "\(index) of \(total) reviewed", timeout: 5))
+        }
+        XCTAssertFalse(undo.isEnabled)
+    }
+
+    func testLocalizedToolSearchAndCheckout() throws {
+        for (language, query, scale) in [
+            ("en", "calendar", "L"),
+            ("ru", "Календарь", "XXXL"),
+            ("es", "calendario", "L")
+        ] {
+            app.terminate()
+            app.launchArguments = [
+                "-AppleLanguages", "(\(language))", "-AppleLocale", language,
+                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(scale)"
+            ]
+            app.launch()
+            assertCatalogAvailable()
+            let purchase = app.buttons["subscription-purchase"].firstMatch
+            XCTAssertTrue(purchase.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            attachScreen("\(language) plans")
+            app.buttons["subscription-close"].tap()
+            let catalog = app.buttons["home-tools"].firstMatch
+            guard
+                catalog.waitForExistence(timeout: 8)
+            else { throw XCTSkip("Requires a populated library and photo access.") }
+
+            attachScreen("\(language) home")
+            if !catalog.isHittable { app.swipeUp() }
+            catalog.tap()
+            let search = app.searchFields.firstMatch
+            XCTAssertTrue(search.waitForExistence(timeout: 4))
+            search.tap()
+            search.typeText(query)
+            let calendar = app.buttons["tool-calendar"].firstMatch
+            XCTAssertTrue(calendar.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["tool-best"].waitForNonExistence(timeout: 3))
+            attachScreen("\(language) calendar search")
+        }
     }
 
     func testCinemaAndAlbumPickerKeepCurrentPhoto() throws {
@@ -356,11 +500,10 @@ final class SubscriptionUITests: XCTestCase {
         XCTAssertTrue(tour.waitForExistence(timeout: 5))
         tour.tap()
 
-        let space = app.buttons["onboarding-goal-space"].firstMatch
-        XCTAssertTrue(space.waitForExistence(timeout: 4))
-        space.tap()
+        let organize = app.buttons["onboarding-goal-organize"].firstMatch
+        XCTAssertTrue(organize.waitForExistence(timeout: 4))
+        organize.tap()
         advanceTour(step: 1)
-        advanceTour(step: 2)
         let keep = app.buttons["practice-keep"]
         XCTAssertTrue(keep.waitForExistence(timeout: 4))
         keep.tap()
@@ -368,28 +511,21 @@ final class SubscriptionUITests: XCTestCase {
         XCTAssertTrue(undo.isEnabled)
         undo.tap()
         XCTAssertFalse(undo.isEnabled)
-        advanceTour(step: 3)
-
-        let example = app.segmentedControls["compression-example"].firstMatch
-        XCTAssertTrue(example.waitForExistence(timeout: 4))
-        let photo = example.buttons.element(boundBy: 0)
-        photo.tap()
-        XCTAssertTrue(photo.isSelected)
-        advanceTour(step: 4)
+        advanceTour(step: 2)
+        XCTAssertTrue(app.buttons["onboarding-next-3"].waitForExistence(timeout: 4))
         let back = app.buttons["onboarding-back"]
         XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 4))
         back.tap()
-        XCTAssertTrue(photo.waitForExistence(timeout: 4))
-        XCTAssertTrue(photo.isSelected)
-        advanceTour(step: 4)
-        advanceTour(step: 5)
+        XCTAssertTrue(keep.waitForExistence(timeout: 4))
+        advanceTour(step: 2)
+        advanceTour(step: 3)
 
         XCTAssertTrue(tour.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["subscription-close"].exists)
         XCTAssertTrue(session.allTransactions().isEmpty)
     }
 
-    func testReplayTourReordersDemosByGoal() throws {
+    func testReplayTourShowsOneDemoPerGoal() throws {
         app.buttons["subscription-close"].tap()
         let settings = app.buttons["Settings"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 8))
@@ -397,6 +533,21 @@ final class SubscriptionUITests: XCTestCase {
         let tour = app.buttons["settings-tour"].firstMatch
         XCTAssertTrue(tour.waitForExistence(timeout: 5))
         tour.tap()
+
+        let back = app.buttons["onboarding-back"]
+        for (goal, identifier) in [("space", "duplicate-demo-2"), ("screenshots", "screenshot-demo-receipts")] {
+            let choice = app.buttons["onboarding-goal-\(goal)"].firstMatch
+            XCTAssertTrue(choice.waitForExistence(timeout: 5))
+            choice.tap()
+            advanceTour(step: 1)
+            let demo = app.buttons[identifier].firstMatch
+            XCTAssertTrue(demo.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            let wasSelected = demo.isSelected
+            demo.tap()
+            XCTAssertTrue(demo.wait(for: \.isSelected, toEqual: !wasSelected, timeout: 4))
+            attachScreen("\(goal) demo")
+            back.tap()
+        }
 
         let similar = app.buttons["onboarding-goal-similar"].firstMatch
         XCTAssertTrue(similar.waitForExistence(timeout: 5))
@@ -407,14 +558,22 @@ final class SubscriptionUITests: XCTestCase {
         photo.tap()
         XCTAssertTrue(photo.wait(for: \.isSelected, toEqual: true, timeout: 4))
 
-        let back = app.buttons["onboarding-back"]
         XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 4))
         back.tap()
         let videos = app.buttons["onboarding-goal-videos"].firstMatch
         XCTAssertTrue(videos.wait(for: \.isHittable, toEqual: true, timeout: 4))
         videos.tap()
         advanceTour(step: 1)
-        XCTAssertTrue(app.segmentedControls["compression-example"].firstMatch.waitForExistence(timeout: 4))
+        let example = app.segmentedControls["compression-example"].firstMatch
+        XCTAssertTrue(example.waitForExistence(timeout: 4))
+        let sample = example.buttons.element(boundBy: 0)
+        sample.tap()
+        XCTAssertTrue(sample.isSelected)
+        advanceTour(step: 2)
+        XCTAssertTrue(app.buttons["onboarding-next-3"].waitForExistence(timeout: 4))
+        back.tap()
+        XCTAssertTrue(sample.waitForExistence(timeout: 4))
+        XCTAssertTrue(sample.isSelected)
         XCTAssertTrue(session.allTransactions().isEmpty)
     }
 
@@ -530,7 +689,8 @@ final class SubscriptionUITests: XCTestCase {
             let tracking = system.buttons["kTCCServiceUserTracking-deny-button"].firstMatch
             if tracking.exists { tracking.tap() }
             if app.buttons["onboarding-next-1"].waitForExistence(timeout: 3) {
-                for step in 1...5 {
+                for step in 1...3 {
+                    attachScreen("First launch step \(step)")
                     advanceTour(step: step)
                 }
                 let decline = system.buttons["kTCCServicePhotos-deny-button"].firstMatch

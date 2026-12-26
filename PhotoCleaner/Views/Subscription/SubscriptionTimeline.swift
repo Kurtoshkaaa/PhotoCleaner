@@ -17,35 +17,24 @@ struct SubscriptionTimeline: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 14) {
-                step("Now", detail: trial)
-                Image(systemName: "arrow.right")
-                    .font(.subheadline.bold())
+            HStack(spacing: 9) {
+                Text(trial)
                     .foregroundStyle(theme.light)
+                Image(systemName: "arrow.right")
+                    .font(.caption.bold())
+                    .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
-                step("After the trial", detail: price)
+                Text(price)
             }
             .fixedSize(horizontal: true, vertical: false)
 
-            VStack(spacing: 9) {
-                step("Now", detail: trial)
-                step("After the trial", detail: price)
-            }
+            Text("\(trial), then \(price).")
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("subscription-timeline")
-    }
-
-    @ViewBuilder
-    private func step(_ title: LocalizedStringKey, detail: String) -> some View {
-        VStack(spacing: 3) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text(detail)
-                .font(.subheadline.weight(.semibold))
-        }
+        .font(.subheadline.weight(.semibold))
         .multilineTextAlignment(.center)
-        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(trial), then \(price).")
+        .accessibilityIdentifier("subscription-timeline")
     }
 }

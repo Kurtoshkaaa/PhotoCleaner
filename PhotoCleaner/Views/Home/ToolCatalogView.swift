@@ -10,13 +10,26 @@ struct ToolCatalogView: View {
     @AppStorage("swipeHaptic") private var haptic = SwipeHaptic.medium
     @AppStorage(HomeTool.pinsKey) private var pins = ""
     @AppStorage(CleanupFocus.key) private var focus: CleanupFocus = .space
+    @AppStorage(ProductMetrics.keyEnabled) private var isMetricsEnabled = true
     @Environment(\.dismiss) private var dismiss
     @Environment(\.cleanerTheme) private var theme
+    @Environment(\.isPrivateReview) private var isPrivateReview
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @State private var replacement: HomeTool?
     @State private var isReplacing = false
+    @State private var query = ""
+    @State private var toolsFrequent: [HomeTool] = []
 
     private var pinned: [HomeTool] { HomeTool.getPins(pins, focus: focus) }
+    private var search: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var results: [(group: ToolGroup, tools: [HomeTool])] {
+        let query = search
+        return ToolGroup.allCases.compactMap { group in
+            let tools = group.getTools(matching: query)
+            return tools.isEmpty ? nil : (group, tools)
+        }
+    }
 
     /*
      MARK: - Body
@@ -26,20 +39,36 @@ struct ToolCatalogView: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 22) {
-                    Text("Pin up to four shortcuts. Drag to reorder them in Customize Home.")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    let sections = results
+                    if sections.isEmpty {
+                        ContentUnavailableView.search(text: search)
+                    } else if search.isEmpty {
+                        if
+                            isMetricsEnabled,
+                            !isPrivateReview,
+                            !toolsFrequent.isEmpty
+                        {
+                            FrequentTools
+                        } else {
+                            Label("Pin up to four tools to Home.", systemImage: "pin")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
 
-                    ForEach(ToolGroup.allCases, id: \.self) { group in
+                    /*
+                     */
+
+                    ForEach(sections, id: \.group) { section in
                         VStack(alignment: .leading, spacing: 10) {
-                            Text(group.title)
+                            Text(LocalizedStringKey(section.group.rawValue))
                                 .font(.system(.title3, design: .rounded, weight: .bold))
                                 .accessibilityAddTraits(.isHeader)
 
                             VStack(spacing: 0) {
-                                ForEach(group.tools) { tool in
-                                    if tool != group.tools.first { Divider().padding(.leading, 55) }
+                                ForEach(section.tools) { tool in
+                                    if tool != section.tools.first { Divider().padding(.leading, 55) }
                                     cell(tool)
                                 }
                             }
@@ -52,6 +81,16 @@ struct ToolCatalogView: View {
                 .padding(20)
             }
             .scrollIndicators(.hidden)
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search tools")
+            .scrollDismissesKeyboard(.immediately)
+            .onAppear {
+                if
+                    isMetricsEnabled,
+                    !isPrivateReview
+                {
+                    toolsFrequent = HomeTool.getFrequentTools()
+                }
+            }
             .sensoryFeedback(.selection, trigger: pins) { _, _ in haptic != .off }
             .background { PhotoCleanerBackground() }
             .navigationTitle("All tools")
@@ -64,6 +103,31 @@ struct ToolCatalogView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             }
+        }
+    }
+
+    @ViewBuilder
+    private var FrequentTools: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Most used tools")
+                .font(.system(.headline, design: .rounded, weight: .bold))
+                .accessibilityAddTraits(.isHeader)
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(toolsFrequent) { tool in
+                        Button { selectAction(tool) } label: {
+                            Label(tool.title, systemImage: tool.symbol)
+                                .font(.subheadline.bold())
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 13)
+                                .photoGlass(in: .capsule, isInteractive: true)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("frequent-\(tool.rawValue)")
+                    }
+                }
+            }
+            .scrollIndicators(.hidden)
         }
     }
 

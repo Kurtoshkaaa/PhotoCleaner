@@ -11,6 +11,7 @@ struct HomeView: View {
     @Environment(\.cleanerTheme) private var theme
     @Environment(\.dynamicTypeSize) private var sizeText
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
+    @Environment(\.isPrivateReview) private var isPrivateReview
     @AppStorage(CleanupFocus.key) private var focus: CleanupFocus = .space
     @AppStorage("quickCleanCount") private var countQuick = 20
     @State private var quick = [PhotoItem]()
@@ -38,7 +39,14 @@ struct HomeView: View {
 
     private var blocks: [HomeBlock] {
         let hidden = HomeBlock.hidden(blocksHidden)
-        return HomeBlock.ordered(order, focus: focus).filter { !hidden.contains($0) }
+        let visible = HomeBlock.ordered(order, focus: focus).filter { !hidden.contains($0) }
+        if
+            visible.count > 1,
+            library.catalog.collections[.memories]?.isEmpty != false
+        {
+            return visible.filter { $0 != .memories }
+        }
+        return visible
     }
 
     /*
@@ -46,10 +54,11 @@ struct HomeView: View {
      */
 
     var body: some View {
-        PhotoPage(title: "PhotoCleaner") {
+        PhotoPage(title: "PhotoCleaner", hasBrandMark: true) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 18) {
                     let visible = blocks
+                    let isReviewCombined = visible.starts(with: [.today, .actions])
                     Greeting
                     if library.photos.isEmpty {
                         EmptyLibrary
@@ -57,46 +66,22 @@ struct HomeView: View {
                         ForEach(visible, id: \.self) { block in
                             switch block {
                             case .today:
-                                SmartCleanCard(focus: focus, openAction: { tool = $0 }) {
-                                    planSelected = $0
-                                }
+                                SmartCleanCard(
+                                    focus: focus,
+                                    isResuming: isReviewCombined && shouldResume,
+                                    quick: isReviewCombined ? quick : [],
+                                    openAction: { tool = $0 },
+                                    previewAction: { planSelected = $0 }
+                                )
                             case .actions:
-                                if shouldResume {
-                                    Session
-                                } else if !quick.isEmpty {
-                                    QuickClean
-                                }
-                                HomeTools(tool: $tool) { isShowingTools = true }
-                                if
-                                    !library.additions.items.isEmpty,
-                                    !HomeTool.getPins(pins, focus: focus).contains(.new)
-                                {
-                                    NewLink
-                                }
-                                if !session.later.isEmpty { LaterCard() }
-                                if let challenge = library.challenge {
-                                    Button { tool = .challenge } label: {
-                                        HStack(spacing: 14) {
-                                            Image(systemName: challenge.symbol).font(.title2.bold())
-                                                .foregroundStyle(theme.light)
-                                            VStack(alignment: .leading, spacing: 4) {
-                                                Text("Daily challenge").font(.headline)
-                                                Text(challenge.title).font(.subheadline).foregroundStyle(.secondary)
-                                            }
-                                            Spacer()
-                                            Image(systemName: "chevron.right")
-                                        }
-                                        .multilineTextAlignment(.leading)
-                                        .padding(16)
-                                        .photoGlass(in: .rect(cornerRadius: 22), isInteractive: true)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityIdentifier("home-challenge")
-                                }
-                                PinnedRulesRow()
+                                actionLinks(isReviewCombined: isReviewCombined)
                             case .reports:
-                                ReportLink
-                                Activity
+                                VStack(spacing: 0) {
+                                    Activity
+                                    Divider().padding(.horizontal, 16)
+                                    ReportLink
+                                }
+                                .photoGlass(in: .rect(cornerRadius: 24))
                             case .groups:
                                 ScanHeader
                                 CollectionFilters
@@ -161,7 +146,12 @@ struct HomeView: View {
                 }
             }
             .onChange(of: tool) {
-                if let tool { ProductMetrics.recordTool(tool.rawValue) }
+                if
+                    let tool,
+                    !isPrivateReview
+                {
+                    ProductMetrics.recordTool(tool.rawValue)
+                }
             }
             .sheet(item: $tool, content: toolScreen)
             .sheet(item: $planSelected) { plan in
@@ -271,6 +261,58 @@ struct HomeView: View {
             }
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
+    }
+
+    @ViewBuilder
+    private func actionLinks(isReviewCombined: Bool) -> some View {
+        let shortcuts = HomeTool.getPins(pins, focus: focus)
+        if !isReviewCombined {
+            if shouldResume {
+                Session
+            } else if !quick.isEmpty {
+                QuickClean
+            }
+        }
+
+        /*
+         */
+
+        HomeTools(tool: $tool) { isShowingTools = true }
+        if
+            !library.additions.items.isEmpty,
+            !shortcuts.contains(.new)
+        {
+            NewLink
+        }
+        if
+            !session.later.isEmpty,
+            !shortcuts.contains(.deferred)
+        {
+            LaterCard()
+        }
+        if
+            let challenge = library.challenge,
+            !shortcuts.contains(.challenge)
+        {
+            Button { tool = .challenge } label: {
+                HStack(spacing: 14) {
+                    Image(systemName: challenge.symbol).font(.title2.bold())
+                        .foregroundStyle(theme.light)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Daily challenge").font(.headline)
+                        Text(challenge.title).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                }
+                .multilineTextAlignment(.leading)
+                .padding(16)
+                .photoGlass(in: .rect(cornerRadius: 22), isInteractive: true)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("home-challenge")
+        }
+        PinnedRulesRow()
     }
 
     @ViewBuilder
@@ -402,7 +444,7 @@ struct HomeView: View {
             }
             .multilineTextAlignment(.leading)
             .padding(16)
-            .photoGlass(in: .rect(cornerRadius: 22), isInteractive: true)
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("weekly-report")
@@ -466,15 +508,31 @@ struct HomeView: View {
 
     @ViewBuilder
     private var Collections: some View {
-        let kinds = collectionFilter.kinds
+        let kinds = collectionFilter.kinds.filter { kind in
+            collectionFilter != .highlights || isScanPending(for: kind) || library.catalog.collections[kind]?.isEmpty == false
+        }
+        if kinds.isEmpty {
+            Label("No new suggestions.", systemImage: "checkmark.circle")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        } else {
+            collectionTiles(kinds)
+        }
+    }
+
+    private func isScanPending(for kind: CollectionKind) -> Bool {
+        (kind.needsScan && library.scan == nil) ||
+            (CollectionKind.insights.contains(kind) && library.scan?.categories == nil)
+    }
+
+    @ViewBuilder
+    private func collectionTiles(_ kinds: [CollectionKind]) -> some View {
         ScrollView(.horizontal) {
             LazyHStack(spacing: 12) {
                 ForEach(kinds) { kind in
                     let items = library.catalog.collections[kind, default: []]
-                    let isPending = (kind.needsScan && library.scan == nil) ||
-                        (CollectionKind.insights.contains(kind) && library.scan?.categories == nil)
                     Button { collectionSelected = kind } label: {
-                        CollectionTile(kind: kind, items: items, volume: library.catalog.volumes[kind], isPending: isPending)
+                        CollectionTile(kind: kind, items: items, volume: library.catalog.volumes[kind], isPending: isScanPending(for: kind))
                             .frame(width: sizeText.isAccessibilitySize ? 252 : 172)
                     }
                     .buttonStyle(.plain)
@@ -524,9 +582,11 @@ struct HomeView: View {
                 HStack {
                     Text("Daily goal").font(.headline)
                     Spacer()
-                    Label("\(progress.streak) day streak", systemImage: "flame.fill")
-                        .font(.footnote.bold())
-                        .foregroundStyle(.orange)
+                    if progress.streak > 0 {
+                        Label("\(progress.streak) day streak", systemImage: "flame.fill")
+                            .font(.footnote.bold())
+                            .foregroundStyle(.orange)
+                    }
                 }
                 ProgressView(value: Double(min(progress.today, dailyGoal)), total: Double(dailyGoal))
                     .tint(theme.light)
@@ -542,8 +602,9 @@ struct HomeView: View {
                 }
                 .font(.subheadline)
             }
-            .padding(18)
-            .photoGlass(in: .rect(cornerRadius: 24))
+            .multilineTextAlignment(.leading)
+            .padding(16)
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
     }

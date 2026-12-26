@@ -15,6 +15,7 @@ struct OnboardingView: View {
     @AppStorage("swipeReversed") private var isReversed = false
     @State private var stepReady: OnboardingState = .goal
     @State private var scrollPosition = ScrollPosition(edge: .top)
+    @State private var categoriesKept = Set<CollectionKind>()
 
     private var isDemo: Bool {
         viewModel.state != .goal && viewModel.state != .permissions && viewModel.state != .screenshots
@@ -39,7 +40,7 @@ struct OnboardingView: View {
                             if shouldLeadWithText { Introduction }
 
                             Artwork
-                                .frame(maxWidth: min(360, geometry.size.height * (isCompact ? 0.54 : 0.6)))
+                                .frame(maxWidth: min(360, max(280, geometry.size.height * (isCompact ? 0.54 : 0.6))))
 
                             if !shouldLeadWithText { Introduction }
                         }
@@ -131,7 +132,11 @@ struct OnboardingView: View {
             if viewModel.state == .goal {
                 GoalPicker(selection: $viewModel.focus)
             } else {
-                PlanExample(focus: viewModel.focus, isScreenshots: viewModel.state == .screenshots)
+                PlanExample(
+                    focus: viewModel.focus,
+                    isScreenshots: viewModel.state == .screenshots,
+                    categoriesKept: $categoriesKept
+                )
             }
         }
         .frame(maxWidth: 470)
@@ -149,13 +154,13 @@ struct OnboardingView: View {
     @ViewBuilder
     private func introduction(_ step: OnboardingState) -> some View {
         VStack(spacing: 14) {
-            Text(step.title(for: viewModel.focus))
+            Text(step.title)
                 .font(.system(.largeTitle, design: .rounded, weight: .heavy))
                 .lineLimit(nil)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
 
-            Text(step.getDescription(focus: viewModel.focus, isReversed: isReversed, isReplay: isReplay))
+            Text(step.getDescription(isReversed: isReversed, isReplay: isReplay))
                 .font(.body)
                 .foregroundStyle(PhotoCleanerStyle.secondaryText)
                 .lineSpacing(3)
@@ -214,13 +219,8 @@ struct OnboardingView: View {
                         switch step {
                         case .goal, .permissions, .screenshots:
                             EmptyView()
-                        case .battle:
-                            BattleExample()
-                        case .smartClean:
-                            Image(.onboardingImageStep3)
-                                .resizable()
-                                .scaledToFit()
-                                .accessibilityHidden(true)
+                        case .battle, .smartClean:
+                            BattleExample(isDuplicate: step == .smartClean)
                         case .swiping:
                             PracticeDeck()
                         case .compression:
