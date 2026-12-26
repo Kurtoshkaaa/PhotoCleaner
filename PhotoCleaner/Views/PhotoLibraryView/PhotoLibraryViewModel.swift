@@ -31,17 +31,24 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
     var idsSessionMarked: Set<String> { session.idsSessionMarked }
     private(set) var reviewRevision = UUID()
     @Published private(set) var photos: [PhotoItem] = []
-    @Published private(set) var session = SwipeSession() {
+    // Publish a token instead of copying every previously reviewed ID on each swipe.
+    private var revisionSelection = 0
+    private var revisionMarked = 0
+    @Published private(set) var sessionRevision = 0
+    private(set) var session = SwipeSession() {
         didSet {
-            if session.idsMarked != oldValue.idsMarked {
+            if revisionMarked != session.revisionMarked {
+                revisionMarked = session.revisionMarked
                 reviewRevision = UUID()
                 if UserDefaults.standard.bool(forKey: WidgetSnapshot.memoryKey) { updateMemoryWidget() }
-                volumeMarked = MediaVolume(session.idsMarked.compactMap(getItem))
+                updateMarkedVolume()
             }
-            if session.idsMarked != oldValue.idsMarked || session.idsKept != oldValue.idsKept || session.later != oldValue.later {
+            if revisionSelection != session.revisionSelection {
+                revisionSelection = session.revisionSelection
                 updateSmartClean()
             }
             saveProgress()
+            sessionRevision &+= 1
         }
     }
     @Published private(set) var status: PHAuthorizationStatus = .notDetermined
@@ -219,6 +226,7 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
 
     func recordCompression(_ bytes: Int64) {
         ledger.record(free: StorageSnapshot.read()?.free, removed: max(0, bytes), count: 1)
+        if bytes > 0 { ProductMetrics.record(.cleanupCompleted) }
     }
 
     func startQuick() {
@@ -265,7 +273,14 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
     }
 
     func swipe(_ id: String, decision: SwipeSession.Decision) {
+        let wasReviewed = session.isReviewed(id)
         session.swipe(id, decision: decision)
+        if
+            !wasReviewed,
+            session.isReviewed(id)
+        {
+            ProductMetrics.record(.firstSwipe)
+        }
     }
 
     func skip(_ id: String) {
@@ -278,6 +293,15 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
         showNotice(String(localized: "Saved for later"))
     }
 
+    func deferReview(_ selection: Set<String>, until date: Date) {
+        guard
+            !isDeleting,
+            !isFavoriting
+        else { return }
+
+        session.deferReview(selection, until: date)
+    }
+
     func revisit(_ items: [PhotoItem]) {
         session.returnLater(Set(items.map(\.id)))
         startCollection(String(localized: "Later"), items: items, titleKey: "Later")
@@ -287,18 +311,85 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
         session.review(selection, decision: decision)
     }
 
+    func finishBattle(_ selection: Set<String>, keeping finalists: Set<String>, anchor: String) -> Bool {
+        guard
+            hasLoadedSession,
+            !isDeleting,
+            !isFavoriting,
+            session.finishBattle(selection, keeping: finalists, anchor: anchor)
+        else { return false }
+
+        ProductMetrics.record(.battleCompleted)
+        return true
+    }
+
     func undo() {
         guard
             !isDeleting,
-            !isFavoriting
+            !isFavoriting,
+            session.canUndo
         else { return }
 
         if let favorite = session.favoriteToUndo {
             updateFavorite(favorite.id, isFavorite: false, version: favorite.version)
+        } else if let album = session.albumToUndo {
+            undoAlbum(album.id, albumID: album.albumID)
         } else {
             taskNotice?.cancel()
             notice = nil
-            session.undo()
+            undoLastDecision()
+        }
+    }
+
+    private func undoLastDecision() {
+        session.undo()
+        ProductMetrics.record(.undo)
+    }
+
+    // Album changes use the same Photos write lock as favorites. A library refresh
+    // must not replace the current session between the write and its undo entry.
+    func saveToAlbum(_ photo: PhotoItem, destination: SwipeAlbum.Destination) async throws {
+        guard
+            !isDeleting,
+            !isFavoriting,
+            session.idsVisible.first == photo.id
+        else { throw CompressionError.changed }
+
+        taskRefresh?.cancel()
+        isFavoriting = true
+        defer {
+            isFavoriting = false
+            refresh()
+        }
+        let addedID = try await SwipeAlbum.add(photo, to: destination)
+        session.keepInAlbum(photo.id, addedTo: addedID)
+        ProductMetrics.record(.firstSwipe)
+        ProductMetrics.recordTool("swipeAlbum")
+        showNotice(addedID == nil ? String(localized: "Already in album") : String(localized: "Added to album"))
+    }
+
+    private func undoAlbum(_ identifier: String, albumID: String) {
+        taskRefresh?.cancel()
+        isFavoriting = true
+        Task {
+            defer {
+                isFavoriting = false
+                refresh()
+            }
+            do {
+                try await SwipeAlbum.removeLink(for: identifier, in: albumID)
+                guard
+                    session.albumToUndo?.id == identifier,
+                    session.albumToUndo?.albumID == albumID
+                else { return }
+
+                undoLastDecision()
+                showNotice(String(localized: "Removed from album"))
+            } catch let error as PHPhotosError where error.code == .userCancelled {
+                return
+            } catch {
+                messageError = error.localizedDescription
+            }
         }
     }
 
@@ -340,7 +431,7 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
                     current.modificationDate == nil || getVersion(of: current) != version
                 {
                     // A newer edit may include a new favorite choice made outside PhotoCleaner.
-                    session.undo()
+                    undoLastDecision()
                     showNotice(String(localized: "Photo changed. Kept your favorite."))
                     return
                 }
@@ -361,7 +452,7 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
                         session.markFavorite(id, version: updated.modificationDate ?? .distantPast)
                     }
                 } else if session.favoriteToUndo?.id == id {
-                    session.undo()
+                    undoLastDecision()
                 }
             } catch let error as PHPhotosError where error.code == .userCancelled {
                 return
@@ -506,7 +597,12 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
 
         let changed = updated.idsProtected != catalog.idsProtected
         catalog = updated
-        if changed { rebuildSession() }
+        if changed {
+            rebuildSession()
+        } else if !session.idsMarked.isEmpty {
+            // A partial scan can resolve unknown sizes without changing membership.
+            volumeMarked = MediaVolume(session.idsMarked.compactMap(getItem))
+        }
         scan = preview
         updateSmartClean()
     }
@@ -628,8 +724,12 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
                 PHAssetChangeRequest.deleteAssets(assets as NSArray)
             }
             let snapshot = await MediaLibrarySnapshot.fetch()
+            if UserDefaults.standard.bool(forKey: HabitProfile.key) {
+                await HabitProfile.rememberRemoved(ids, catalog: catalog)
+            }
             apply(snapshot)
             ledger.record(free: storage?.free, removed: volume.bytes, count: assets.count)
+            ProductMetrics.record(.cleanupCompleted)
             hasAppliedSnapshot = true
             return CleanupResult(count: assets.count, kept: kept, volume: volume, before: before, after: storage)
         } catch let error as PHPhotosError where error.code == .userCancelled {
@@ -659,6 +759,22 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
         asset.map { $0.modificationDate ?? .distantPast }
     }
 
+    private func updateMarkedVolume() {
+        guard
+            let change = session.markSingle,
+            let item = getItem(change.identifier)
+        else {
+            volumeMarked = MediaVolume(session.idsMarked.compactMap(getItem))
+            return
+        }
+
+        if let bytes = item.bytes {
+            volumeMarked.bytes += change.isAdded ? bytes : -bytes
+        } else {
+            volumeMarked.countUnknown += change.isAdded ? 1 : -1
+        }
+    }
+
     private func apply(_ snapshot: MediaLibrarySnapshot) {
         catalog = snapshot.catalog
         Task { await LibraryTimeline.shared.observe(snapshot.catalog) }
@@ -678,8 +794,6 @@ final class PhotosLibraryViewModel: NSObject, ObservableObject {
         }
         scan = snapshot.scan
         rebuildSession()
-        volumeMarked = MediaVolume(session.idsMarked.compactMap(getItem))
-        updateSmartClean()
     }
 
     private func resetSmartClean() {

@@ -33,10 +33,10 @@ struct ShareCompressionView: View {
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @State private var source: ShareInput?
     @State private var preview: Preview?
-    @State private var preset = CompressionRecipe.Preset.balanced
+    @State private var recipe = CompressionRecipe()
     @State private var progress: Double?
     @State private var isOriginal = false
-    @State private var hasFailed = false
+    @State private var failure: String?
     @State private var isSaving = false
     @State private var isSaved = false
     @State private var isSaveErrorVisible = false
@@ -53,17 +53,23 @@ struct ShareCompressionView: View {
                 VStack(spacing: 18) {
                     if let source {
                         Quality
+                        if recipe.preset == .target {
+                            CompressionLimitPicker(megabytes: $recipe.megabytes, accent: .indigo)
+                                .padding(14)
+                                .background(.white.opacity(0.07), in: .rect(cornerRadius: 20))
+                                .disabled(isSaving)
+                        }
                         if let preview {
                             comparison(preview.result, input: source)
                             actions(preview.result, input: source)
                         }
                     }
 
-                    if hasFailed {
+                    if let failure {
                         ContentUnavailableView {
                             Label("Couldn’t compress this file", systemImage: "photo.badge.exclamationmark")
                         } description: {
-                            Text("Try one photo or video downloaded to your device.")
+                            Text(failure)
                         } actions: {
                             Button("Try again") { attempt = UUID() }
                                 .buttonStyle(.glass)
@@ -106,7 +112,7 @@ struct ShareCompressionView: View {
         .preferredColorScheme(.dark)
         .tint(.white)
         .interactiveDismissDisabled(isSaving)
-        .onChange(of: preset) {
+        .onChange(of: recipe) {
             preview = nil
             attempt = UUID()
         }
@@ -120,18 +126,26 @@ struct ShareCompressionView: View {
 
     @ViewBuilder
     private var Quality: some View {
-        HStack {
-            Label("Quality", systemImage: "slider.horizontal.3").font(.subheadline.bold())
-            Spacer()
-            Picker("Quality", selection: $preset) {
+        Menu {
+            Picker("Quality", selection: $recipe.preset) {
                 ForEach(CompressionRecipe.Preset.allCases.filter { $0 != .custom }, id: \.self) { choice in
                     Text(choice.title).tag(choice)
                 }
             }
-            .disabled(isSaving)
+        } label: {
+            HStack {
+                Label(recipe.preset.title, systemImage: "slider.horizontal.3")
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Image(systemName: "chevron.up.chevron.down")
+            }
+            .font(.headline)
+            .padding(.vertical, 12)
+            .padding(.horizontal, 16)
+            .contentShape(.rect)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 6)
+        .disabled(isSaving)
         .glassEffect(in: .rect(cornerRadius: 20))
     }
 
@@ -235,7 +249,7 @@ struct ShareCompressionView: View {
             preview == nil
         else { return }
 
-        hasFailed = false
+        failure = nil
         progress = nil
         isOriginal = false
         isSaved = false
@@ -249,7 +263,7 @@ struct ShareCompressionView: View {
                 source = input
             }
             let token = attempt
-            let result = try await input.encode(preset: preset) { value in
+            let result = try await input.encode(preset: recipe.preset, megabytes: recipe.megabytes) { value in
                 await MainActor.run {
                     if token == attempt { progress = value }
                 }
@@ -263,7 +277,10 @@ struct ShareCompressionView: View {
                 preview = output
             }
         } catch {
-            if !Task.isCancelled { hasFailed = true }
+            if !Task.isCancelled {
+                failure = (error as? CompressionError)?.errorDescription
+                    ?? String(localized: "Try one photo or video downloaded to your device.")
+            }
         }
     }
 

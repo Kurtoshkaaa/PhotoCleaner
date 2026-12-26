@@ -19,6 +19,7 @@ struct PhotoCleanerApp: App {
     private var viewModel = PhotoCleanerAppViewModel()
 
     @StateObject private var subscriptions = SubscriptionStore()
+    @Environment(\.scenePhase) private var scenePhase
     
     /*
      MARK: - Init
@@ -54,6 +55,9 @@ struct PhotoCleanerApp: App {
             .modifier(SwitcherPrivacy())
             .scrollIndicators(.hidden)
             .task { await CleaningActivity.clearInterrupted() }
+            .onChange(of: scenePhase, initial: true) {
+                if scenePhase == .active { ProductMetrics.visit() }
+            }
             .onOpenURL { url in
                 if
                     url.scheme == "photocleaner-kurto",

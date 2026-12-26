@@ -107,6 +107,7 @@ nonisolated struct MediaCatalog {
     private(set) var byID: [String: PhotoItem] = [:]
     private(set) var volumes: [CollectionKind: MediaVolume] = [:]
     private(set) var groups: [CollectionKind: [MediaSection]] = [:]
+    private(set) var positionsSimilar: [String: Int] = [:]
     private(set) var positions: [String: Int] = [:]
     private(set) var collections: [CollectionKind: [PhotoItem]] = [:]
     private(set) var months: [MediaSection] = []
@@ -219,6 +220,7 @@ nonisolated struct MediaCatalog {
             years.append(other)
         }
         if let scan { applyMatches(scan) }
+        applyCategoryProtection(rules)
         volumes = collections.mapValues(MediaVolume.init)
     }
 
@@ -245,7 +247,16 @@ nonisolated struct MediaCatalog {
         for kind in [CollectionKind.similar, .duplicates, .blurry, .large, .largePhotos] + CollectionKind.insights {
             result.volumes[kind] = MediaVolume(result.collections[kind, default: []])
         }
+        result.applyCategoryProtection(PhotoProtection.load())
         return result
+    }
+
+    private mutating func applyCategoryProtection(_ rules: PhotoProtection) {
+        for name in rules.categories ?? [] {
+            if let kind = CollectionKind(rawValue: name) {
+                idsProtected.formUnion(collections[kind, default: []].map(\.id))
+            }
+        }
     }
 
     private mutating func applyMatches(_ scan: ScanResult) {
@@ -256,7 +267,12 @@ nonisolated struct MediaCatalog {
             collections[kind] = ids.compactMap { byID[$0] }
         }
         groups[.duplicates] = getGroups(scan.duplicates)
-        groups[.similar] = getGroups(scan.similar)
+        let similar = getGroups(scan.similar)
+        groups[.similar] = similar
+        positionsSimilar.removeAll(keepingCapacity: true)
+        for (position, group) in similar.enumerated() {
+            for item in group.items { positionsSimilar[item.id] = position }
+        }
         collections[.duplicates] = groups[.duplicates]?.flatMap(\.items)
         collections[.similar] = groups[.similar]?.flatMap(\.items)
         collections[.blurry] = scan.blurry.compactMap { byID[$0] }

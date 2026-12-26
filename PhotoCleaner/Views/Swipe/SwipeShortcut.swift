@@ -2,6 +2,7 @@ import SwiftUI
 
 enum SwipeShortcut: String, CaseIterable {
     case favorite = "Favorite and keep"
+    case album = "Keep in album"
     case tomorrow = "Tomorrow"
     case week = "In a week"
     case move = "Move to end"
@@ -11,6 +12,7 @@ enum SwipeShortcut: String, CaseIterable {
     var symbol: String {
         switch self {
         case .favorite: "heart.fill"
+        case .album: "rectangle.stack.fill"
         case .tomorrow: "clock.badge"
         case .week: "calendar"
         case .move: "arrow.down.to.line"

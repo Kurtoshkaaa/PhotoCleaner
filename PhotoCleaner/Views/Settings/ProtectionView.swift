@@ -26,6 +26,19 @@ struct ProtectionView: View {
             } footer: {
                 Text("Protected items are skipped in suggestions and removed from the deletion queue. Scan to identify documents.")
             }
+            Section("Categories") {
+                ForEach(HabitProfile.categories) { category in
+                    Toggle(isOn: Binding(get: {
+                        rules.categories?.contains(category.rawValue) == true
+                    }, set: { value in
+                        var names = rules.categories ?? []
+                        if value { names.insert(category.rawValue) } else { names.remove(category.rawValue) }
+                        rules.categories = names
+                    })) {
+                        Label(category.title, systemImage: category.symbol)
+                    }
+                }
+            }
             Section("Albums") {
                 ForEach(library.catalog.albums) { album in
                     Toggle(isOn: Binding(get: { rules.albumIDs.contains(album.id) }, set: { value in

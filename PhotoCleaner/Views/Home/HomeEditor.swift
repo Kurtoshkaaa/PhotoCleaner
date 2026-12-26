@@ -9,8 +9,13 @@ enum HomeBlock: String, CaseIterable {
 
     static let hiddenKey = "homeHiddenBlocks"
 
-    static func ordered(_ value: String) -> [Self] {
+    static func ordered(_ value: String, focus: CleanupFocus) -> [Self] {
         let saved = value.split(separator: "|").compactMap { Self(rawValue: String($0)) }
+        if saved.isEmpty {
+            return focus == .organize
+                ? [.actions, .today, .groups, .reports, .memories]
+                : [.today, .actions, .groups, .reports, .memories]
+        }
         return saved + allCases.filter { !saved.contains($0) }
     }
 
@@ -28,6 +33,8 @@ struct HomeEditor: View {
 
     @Binding var order: String
     @AppStorage(HomeBlock.hiddenKey) private var blocksHidden = ""
+    @AppStorage(HomeTool.pinsKey) private var pins = ""
+    @AppStorage(CleanupFocus.key) private var focus: CleanupFocus = .space
     @Environment(\.dismiss) private var dismiss
     @Environment(\.cleanerTheme) private var theme
 
@@ -39,7 +46,32 @@ struct HomeEditor: View {
         NavigationStack {
             List {
                 Section {
-                    ForEach(HomeBlock.ordered(order), id: \.self) { block in
+                    Menu {
+                        Picker("Your goal", selection: $focus) {
+                            ForEach(CleanupFocus.allCases) { priority in
+                                Label(priority.title, systemImage: priority.symbol).tag(priority)
+                            }
+                        }
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Your goal")
+                                    .font(.caption.bold())
+                                    .foregroundStyle(.secondary)
+                                Text(focus.title)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .multilineTextAlignment(.leading)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.footnote.bold())
+                                .foregroundStyle(theme.light)
+                        }
+                    }
+                    .accessibilityIdentifier("home-goal")
+                }
+                Section {
+                    ForEach(HomeBlock.ordered(order, focus: focus), id: \.self) { block in
                         Toggle(isOn: visibility(block)) {
                             Text(LocalizedStringKey(block.rawValue))
                         }
@@ -47,19 +79,36 @@ struct HomeEditor: View {
                         .disabled(HomeBlock.hidden(blocksHidden).union([block]).count == HomeBlock.allCases.count)
                     }
                     .onMove { offsets, index in
-                        var blocks = HomeBlock.ordered(order)
+                        var blocks = HomeBlock.ordered(order, focus: focus)
                         blocks.move(fromOffsets: offsets, toOffset: index)
                         order = blocks.map(\.rawValue).joined(separator: "|")
                     }
                 } footer: {
                     Text("Drag to reorder or switch off sections. Keep at least one visible.")
                 }
+                Section {
+                    ForEach(HomeTool.getPins(pins, focus: focus)) { tool in
+                        Label(tool.title, systemImage: tool.symbol)
+                    }
+                    .onMove { offsets, index in
+                        var tools = HomeTool.getPins(pins, focus: focus)
+                        tools.move(fromOffsets: offsets, toOffset: index)
+                        pins = tools.map(\.rawValue).joined(separator: "|")
+                    }
+                } header: {
+                    Text("Quick actions")
+                } footer: {
+                    Text("Open All tools to change pinned shortcuts.")
+                }
+
                 Button("Reset layout") {
+                    pins = ""
                     order = ""
                     blocksHidden = ""
                 }
             }
             .environment(\.editMode, .constant(.active))
+            .scrollIndicators(.hidden)
             .scrollContentBackground(.hidden)
             .background { PhotoCleanerBackground() }
             .navigationTitle("Customize Home")

@@ -121,6 +121,53 @@ final class SubscriptionUITests: XCTestCase {
         XCTAssertTrue(session.allTransactions().isEmpty)
     }
 
+    func testTemporaryAccessOpensReviewLaterFromCatalog() throws {
+        app.buttons["subscription-close"].tap()
+        let catalog = app.buttons["home-tools"].firstMatch
+        if
+            !catalog.waitForExistence(timeout: 8),
+            app.buttons["Open Settings"].firstMatch.exists || app.staticTexts["Your library is empty"].exists
+        {
+            throw XCTSkip("Requires photo access and a nonempty test library.")
+        }
+
+        XCTAssertTrue(catalog.exists)
+        if !catalog.isHittable { app.swipeUp() }
+        catalog.tap()
+        let tool = app.buttons["tool-deferred"].firstMatch
+        XCTAssertTrue(tool.waitForExistence(timeout: 5))
+        if !tool.isHittable { app.swipeUp() }
+        tool.tap()
+        XCTAssertTrue(app.switches["Remind me"].firstMatch.waitForExistence(timeout: 6))
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(catalog.waitForExistence(timeout: 5))
+        XCTAssertTrue(session.allTransactions().isEmpty)
+    }
+
+    func testCinemaAndAlbumPickerKeepCurrentPhoto() throws {
+        app.buttons["subscription-close"].tap()
+        let swipe = app.tabBars.buttons["Swipe"].firstMatch
+        XCTAssertTrue(swipe.waitForExistence(timeout: 8))
+        swipe.tap()
+        let actions = app.buttons["Photo actions"].firstMatch
+        guard
+            actions.waitForExistence(timeout: 6)
+        else { throw XCTSkip("Requires an unreviewed test photo.") }
+
+        actions.tap()
+        app.buttons["swipe-cinema"].firstMatch.tap()
+        let close = app.buttons["Exit cinema mode"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 3))
+        close.tap()
+        XCTAssertTrue(swipe.waitForExistence(timeout: 5))
+        actions.tap()
+        app.buttons["swipe-album"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["swipe-new-album"].firstMatch.waitForExistence(timeout: 6))
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(actions.waitForExistence(timeout: 6))
+        XCTAssertTrue(session.allTransactions().isEmpty)
+    }
+
     func testSolidNavigationLeavesSwipeControlsAccessible() throws {
         app.terminate()
         app.launchArguments += ["-photoCleanerGlassEnabled", "NO"]
@@ -331,6 +378,8 @@ final class SubscriptionUITests: XCTestCase {
                 }
                 let decline = system.buttons["kTCCServicePhotos-deny-button"].firstMatch
                 if decline.waitForExistence(timeout: 2) { decline.tap() }
+                let preview = app.buttons["plan-continue"]
+                if preview.waitForExistence(timeout: 4) { preview.tap() }
             }
         }
         assertCatalogAvailable()

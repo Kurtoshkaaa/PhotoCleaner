@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		B6719D028C394A55A030B021 /* CompressionEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6719D028C394A55A030B022 /* CompressionEncoder.swift */; };
+		B6719D028C394A55A030B025 /* CompressionLimitPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6719D028C394A55A030B026 /* CompressionLimitPicker.swift */; };
 		B6719D028C394A55A030B023 /* CompressionRecipe.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6719D028C394A55A030B024 /* CompressionRecipe.swift */; };
 		AB441770EE2F101D44410301 /* CleaningAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB441770EE2F101D44410302 /* CleaningAttributes.swift */; };
 		75190C542FFC28590041A75D /* AGENTS.md in Resources */ = {isa = PBXBuildFile; fileRef = 75190C532FFC28590041A75D /* AGENTS.md */; };
@@ -73,6 +74,7 @@
 
 /* Begin PBXFileReference section */
 		B6719D028C394A55A030B022 /* CompressionEncoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoCleaner/Data/CompressionEncoder.swift; sourceTree = SOURCE_ROOT; };
+		B6719D028C394A55A030B026 /* CompressionLimitPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoCleaner/Views/Compression/CompressionLimitPicker.swift; sourceTree = SOURCE_ROOT; };
 		B6719D028C394A55A030B024 /* CompressionRecipe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoCleaner/Data/CompressionRecipe.swift; sourceTree = SOURCE_ROOT; };
 		AB441770EE2F101D44410302 /* CleaningAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoCleaner/Data/CleaningAttributes.swift; sourceTree = SOURCE_ROOT; };
 		75190C532FFC28590041A75D /* AGENTS.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = AGENTS.md; sourceTree = "<group>"; };
@@ -169,6 +171,7 @@
 				AB441770EE2F101D44410302 /* CleaningAttributes.swift */,
 				B6719D028C394A55A030B022 /* CompressionEncoder.swift */,
 				B6719D028C394A55A030B024 /* CompressionRecipe.swift */,
+				B6719D028C394A55A030B026 /* CompressionLimitPicker.swift */,
 				75190C532FFC28590041A75D /* AGENTS.md */,
 				75467F692E845F2100DC2AE5 /* Products */,
 			);
@@ -201,6 +204,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 75467F732E845F2100DC2AE5 /* Build configuration list for PBXNativeTarget "PhotoCleaner" */;
 			buildPhases = (
+				ACAA3C88F81B44CFAC4411AF /* Check distribution settings */,
 				75467F642E845F2100DC2AE5 /* Sources */,
 				75467F652E845F2100DC2AE5 /* Frameworks */,
 				75467F662E845F2100DC2AE5 /* Resources */,
@@ -321,6 +325,22 @@
 		};
 /* End PBXProject section */
 
+/* Begin PBXShellScriptBuildPhase section */
+		ACAA3C88F81B44CFAC4411AF /* Check distribution settings */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = ("$(SRCROOT)/Checks/VerifyPublication.sh", "$(SRCROOT)/PhotoCleaner/Distribution.plist", );
+			name = "Check distribution settings";
+			outputPaths = ();
+			runOnlyForDeploymentPostprocessing = 1;
+			shellPath = /bin/sh;
+			shellScript = "/bin/sh \"$SCRIPT_INPUT_FILE_0\" \"$SCRIPT_INPUT_FILE_1\"\n";
+			showEnvVarsInLog = 0;
+		};
+/* End PBXShellScriptBuildPhase section */
+
 /* Begin PBXResourcesBuildPhase section */
 		75467F662E845F2100DC2AE5 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
@@ -367,7 +387,7 @@
 		B6719D028C394A55A030B011 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = (B6719D028C394A55A030B021 /* CompressionEncoder.swift in Sources */, B6719D028C394A55A030B023 /* CompressionRecipe.swift in Sources */, );
+			files = (B6719D028C394A55A030B021 /* CompressionEncoder.swift in Sources */, B6719D028C394A55A030B023 /* CompressionRecipe.swift in Sources */, B6719D028C394A55A030B025 /* CompressionLimitPicker.swift in Sources */, );
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		A21954E431AAB621002FA00A /* Sources */ = {

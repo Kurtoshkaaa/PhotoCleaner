@@ -14,6 +14,7 @@ struct SubscriptionView: View {
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @Environment(\.dynamicTypeSize) private var sizeText
     @AppStorage(CleanupFocus.key) private var focus: CleanupFocus = .space
+    var firstPlan: SmartCleanPlan?
     @State private var suggestions: SmartCleanPlan?
     @Environment(\.scenePhase) private var scenePhase
     @State private var message: String?
@@ -63,6 +64,10 @@ struct SubscriptionView: View {
                 status == .authorized || status == .limited
             else { return }
 
+            if let firstPlan {
+                suggestions = firstPlan.count > 0 ? firstPlan : nil
+                return
+            }
             let snapshot = await MediaLibrarySnapshot.fetch(includeAlbums: false)
             let session = await SwipeSessionStore().load()
             let plan = await SmartCleanPlan.prepare(

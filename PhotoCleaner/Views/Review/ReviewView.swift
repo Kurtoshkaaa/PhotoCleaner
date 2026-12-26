@@ -18,6 +18,7 @@ struct ReviewView: View {
     @State private var safety: ReviewSafety?
     @State private var pending: ReviewSafety?
     @State private var isInspecting = false
+    @State private var isPostponing = false
 
     private var request: ReviewSafety.Request {
         .init(revision: library.reviewRevision, isSessionOnly: isSessionOnly)
@@ -88,7 +89,11 @@ struct ReviewView: View {
         }
         .onChange(of: request) {
             isInspecting = false
+            isPostponing = false
             isConfirmationPresented = false
+        }
+        .sheet(isPresented: $isPostponing) {
+            ReviewDelayPicker(ids: idsSelected)
         }
         .sheet(isPresented: $isInspecting) {
             if let current { ReviewSafetyView(safety: current) }
@@ -104,6 +109,12 @@ struct ReviewView: View {
                 .toggleStyle(.button)
                 .accessibilityIdentifier("review-session")
             Spacer()
+            Button("Review later", systemImage: "clock.badge") { isPostponing = true }
+                .labelStyle(.iconOnly)
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+                .disabled(idsSelected.isEmpty)
+                .accessibilityIdentifier("review-later")
             Menu {
                 Picker("Sort by", selection: $isBySize) {
                     Text("Newest first").tag(false)

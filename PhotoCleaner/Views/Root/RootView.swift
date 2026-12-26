@@ -12,6 +12,8 @@ struct RootView: View {
     @AppStorage("widgetRoute") private var widgetRoute = ""
     @AppStorage(AppPrivacy.lockKey) private var isLocked = false
     @State private var needsUnlock = UserDefaults.standard.bool(forKey: AppPrivacy.lockKey)
+    @AppStorage(FirstReviewView.key) private var isPlanPending = false
+    @State private var planPreview: SmartCleanPlan?
     @State private var flying: PhotoItem?
     @StateObject private var viewModel = RootViewModel()
     @StateObject private var library = PhotosLibraryViewModel()
@@ -36,6 +38,7 @@ struct RootView: View {
                 Task { await subscriptions.activate() }
             case .background:
                 needsUnlock = isLocked
+                planPreview = nil
                 if subscriptions.access.canOpen {
                     library.suspendScan()
                     library.saveProgress(shouldDelay: false)
@@ -56,7 +59,14 @@ struct RootView: View {
                 ProgressView("Checking subscription…")
             }
         case .locked:
-            SubscriptionView()
+            if isPlanPending {
+                FirstReviewView { plan in
+                    planPreview = plan
+                    isPlanPending = false
+                }
+            } else {
+                SubscriptionView(firstPlan: planPreview)
+            }
         case .subscribed, .temporary, .disabled:
             ApplicationContent
         }
@@ -145,9 +155,19 @@ struct RootView: View {
                 .environmentObject(library)
                 .presentationDragIndicator(.visible)
         }
-        .onAppear { library.refresh() }
+        .onAppear {
+            isPlanPending = false
+            planPreview = nil
+            library.refresh()
+        }
         .onChange(of: widgetRoute, initial: true) { openWidget() }
-        .onChange(of: library.isLoading) { openWidget() }
+        .onChange(of: library.isLoading) {
+            openWidget()
+            if !library.isLoading { ReviewReminder.sync(library.session.later) }
+        }
+        .onChange(of: library.session.later) {
+            if !library.isLoading { ReviewReminder.sync(library.session.later) }
+        }
         .onChange(of: scenePhase) {
             if scenePhase == .active { library.refresh() }
         }

@@ -9,6 +9,7 @@ nonisolated struct PhotoProtection: Codable, Equatable {
      */
 
     var albumIDs = Set<String>()
+    var categories: Set<String>?
     var isLiveEnabled = false
     var isRawEnabled = false
     var isRecentEnabled = false

@@ -147,6 +147,25 @@ nonisolated enum MediaScan {
         return max(1, Int(ceil(elapsed * Double(total - completed) / Double(completed))))
     }
 
+    // A short, local-only sample for the first visit. Never replace the full scan cache.
+    @concurrent
+    static func sample(_ items: [PhotoItem]) async throws -> ScanResult {
+        let manager = PHImageManager.default()
+        let options = PHImageRequestOptions()
+        options.deliveryMode = .highQualityFormat
+        options.resizeMode = .exact
+        options.isNetworkAccessAllowed = false
+        let limit = ContinuousClock.now + .seconds(3)
+        var records: [String: MediaScanRecord] = [:]
+        for item in items.prefix(24) {
+            try Task.checkCancellation()
+            if ContinuousClock.now >= limit { break }
+            if item.isVideo || (item.bytes ?? 0) > 15_000_000 { continue }
+            records[item.id] = try await analyzeItem(item, cached: nil, manager: manager, options: options)
+        }
+        return ScanResult(items: items, records: records, isPartial: true)
+    }
+
     private static func analyzeItem(
         _ item: PhotoItem,
         cached: MediaScanRecord?,

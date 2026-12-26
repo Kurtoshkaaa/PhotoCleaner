@@ -69,11 +69,11 @@ nonisolated final class ShareInput: Sendable {
 
     @concurrent
     func encode(
-        preset: CompressionRecipe.Preset,
+        preset: CompressionRecipe.Preset, megabytes: Int = 10,
         progressAction: @Sendable @escaping (Double) async -> Void
     ) async throws -> CompressionOutput {
         try Task.checkCancellation()
-        let recipe = CompressionRecipe(preset: preset)
+        let recipe = CompressionRecipe(preset: preset, megabytes: megabytes)
         if isMovie {
             guard
                 let bytes = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize,

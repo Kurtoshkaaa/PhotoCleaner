@@ -219,7 +219,7 @@ private struct TravelDetail: View {
         .navigationTitle("Trips")
         .navigationBarTitleDisplayMode(.inline)
         .onReceive(library.$catalog) { _ in revision = UUID() }
-        .onReceive(library.$session) { _ in revision = UUID() }
+        .onReceive(library.$sessionRevision) { _ in revision = UUID() }
         .task(id: revision) {
             let pairs = await trip.getSuggestions(catalog: library.catalog, session: library.session,
                                                   shouldProtectFavorites: library.isProtectingFavorites)

@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "containerPath": "PhotoCleaner.xcodeproj",
+  "scheme": "PhotoCleaner",
+  "releaseConfiguration": "Release",
+  "testConfiguration": "Debug",
+  "testDestination": null,
+  "allowedBranches": [],
+  "requiredTargets": [
+    "PhotoCleaner"
+  ],
+  "versionTagPattern": "v*",
+  "shouldRunReleaseBuild": false,
+  "shouldRunTests": false,
+  "dependencyPolicy": {
+    "isPackageResolvedRequired": true,
+    "isPodfileLockRequired": false
+  },
+  "baselineActiveMinutes": null
+}

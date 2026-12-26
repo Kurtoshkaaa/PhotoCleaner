@@ -27,3 +27,14 @@
 "The original changed or is no longer available. Please select it again." = "El original ha cambiado o ya no está disponible. Vuelve a seleccionarlo.";
 "Couldn’t verify the saved copy in Photos. The original is safe." = "No se ha podido verificar la copia guardada en Fotos. El original está a salvo.";
 "This original is protected. Both files will stay in Photos." = "Este original está protegido. Ambos archivos seguirán en Fotos.";
+
+"File size limit" = "Tamaño máximo";
+"%lld MB" = "%lld MB";
+"≤ %lld MB" = "≤ %lld MB";
+"Size in MB" = "Tamaño en MB";
+"Apply" = "Aplicar";
+"Cancel" = "Cancelar";
+"Enter a whole number from 1 to 5000 MB." = "Escribe un número entero de 1 a 5000 MB.";
+"Custom size" = "Otro tamaño";
+"Quality adapts to fit. We check the final size before sharing or saving." = "Ajustamos la calidad y comprobamos el tamaño antes de compartir o guardar.";
+"Couldn’t fit the entire file under this limit. Try a larger size." = "No se pudo comprimir todo el archivo con este límite. Prueba con un tamaño mayor.";

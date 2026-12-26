@@ -13,10 +13,28 @@ struct SmartCleanCard: View {
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
 
     @State private var isChoosingGoal = false
+    let focus: CleanupFocus
+    let openAction: (HomeTool) -> Void
     let previewAction: (SmartCleanPlan) -> Void
 
     private var plan: SmartCleanPlan { library.smartClean }
     private var needsScan: Bool { library.scan?.categories == nil || library.scan?.isPartial == true }
+
+    private var priority: (kind: CollectionKind, tool: HomeTool)? {
+        let collections = library.catalog.collections
+        switch focus {
+        case .videos:
+            if collections[.large]?.isEmpty == false { return (.large, .large) }
+            if collections[.videos]?.isEmpty == false { return (.videos, .allVideos) }
+        case .similar:
+            if collections[.similar]?.isEmpty == false || needsScan { return (.similar, .battle) }
+        case .screenshots:
+            if collections[.oldScreenshots]?.isEmpty == false { return (.oldScreenshots, .oldScreens) }
+            if collections[.screenshots]?.isEmpty == false { return (.screenshots, .screenshots) }
+        case .space, .organize: return nil
+        }
+        return nil
+    }
 
     /*
      MARK: - Body
@@ -25,49 +43,14 @@ struct SmartCleanCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
             StorageDashboard(isChoosingGoal: $isChoosingGoal)
-            HStack(spacing: 4) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label(plan.count > 0 ? "Today’s picks" : "Smart Clean", systemImage: "sparkles")
-                        .font(.system(.headline, design: .rounded, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.9))
-                        .accessibilityAddTraits(.isHeader)
-
-                    Summary
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                if
-                    !sizeText.isAccessibilitySize,
-                    plan.count == 0,
-                    !needsScan,
-                    library.scanProgress == nil
-                {
-                    Image(systemName: "checkmark.seal.fill")
-                        .font(.system(size: 52, weight: .bold))
-                        .foregroundStyle(.mint)
-                        .accessibilityHidden(true)
-                } else if !sizeText.isAccessibilitySize {
-                    Image(.onboardingImageStep3)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 94)
-                        .accessibilityHidden(true)
-                }
-            }
-
-            /*
-             */
-
-            if
-                plan.count > 0,
-                library.scanProgress == nil
-            {
-                Recommendations
-            }
 
             if let progress = library.scanProgress {
+                Overview
                 progressView(progress)
+            } else if let priority {
+                highlight(priority.kind, tool: priority.tool)
             } else {
+                Overview
                 Actions
             }
         }
@@ -89,6 +72,122 @@ struct SmartCleanCard: View {
         }
         .sheet(isPresented: $isChoosingGoal) { SpaceGoalView() }
         .animation(isMotionReduced ? nil : .snappy(duration: 0.28), value: plan.volume.bytes)
+        .animation(isMotionReduced ? nil : .smooth, value: priority?.kind)
+    }
+
+    @ViewBuilder
+    private var Overview: some View {
+        HStack(spacing: 4) {
+            VStack(alignment: .leading, spacing: 8) {
+                Label(plan.count > 0 ? "Today’s picks" : "Smart Clean", systemImage: "sparkles")
+                    .font(.system(.headline, design: .rounded, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .accessibilityAddTraits(.isHeader)
+
+                Summary
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if
+                !sizeText.isAccessibilitySize,
+                plan.count == 0,
+                !needsScan,
+                library.scanProgress == nil
+            {
+                Image(systemName: "checkmark.seal.fill")
+                    .font(.system(size: 52, weight: .bold))
+                    .foregroundStyle(.mint)
+                    .accessibilityHidden(true)
+            } else if !sizeText.isAccessibilitySize {
+                if let suggestion = plan.suggestions.first {
+                    HomePreviews(items: suggestion.items)
+                } else {
+                    Image(.onboardingImageStep3)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 88)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func highlight(_ kind: CollectionKind, tool: HomeTool) -> some View {
+        let items = library.catalog.collections[kind, default: []]
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                Label(kind.title, systemImage: kind.symbol)
+                    .font(.system(.headline, design: .rounded, weight: .bold))
+                    .accessibilityAddTraits(.isHeader)
+                if items.isEmpty {
+                    Text("Find similar shots for a photo battle.")
+                        .font(.title3.bold())
+                } else {
+                    if
+                        let volume = library.catalog.volumes[kind],
+                        volume.bytes > 0
+                    {
+                        Text(volume.title)
+                            .font(.system(.largeTitle, design: .rounded, weight: .heavy))
+                            .contentTransition(.numericText())
+                    }
+                    Text("\(items.count) items")
+                        .font(.subheadline.weight(.semibold))
+                        .contentTransition(.numericText())
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if
+                !sizeText.isAccessibilitySize,
+                !items.isEmpty
+            {
+                HomePreviews(items: items)
+            }
+        }
+
+        /*
+         */
+
+        if items.isEmpty {
+            Button(action: library.startScan) {
+                Label(library.isScanPaused ? "Resume scan" : "Scan on device", systemImage: "viewfinder")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.white)
+            .foregroundStyle(theme.color)
+            .controlSize(.large)
+            .accessibilityIdentifier("smart-scan")
+        } else {
+            Button { openAction(tool) } label: {
+                Label(tool == .battle ? "Photo Battles" : "Review items", systemImage: tool == .battle ? "trophy.fill" : "arrow.right")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.white)
+            .foregroundStyle(theme.color)
+            .controlSize(.large)
+            .accessibilityIdentifier("home-priority-\(tool.rawValue)")
+            if
+                plan.count > 0 || needsScan || library.isScanPaused
+            {
+                let layout = sizeText.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
+                layout {
+                    if plan.count > 0 {
+                        Button("Smart Clean", systemImage: "sparkles") { previewAction(plan) }
+                            .accessibilityIdentifier("smart-review")
+                    }
+                    if needsScan || library.isScanPaused {
+                        Button(library.isScanPaused ? "Resume" : "Scan", systemImage: "viewfinder", action: library.startScan)
+                            .accessibilityIdentifier("smart-scan")
+                    }
+                }
+                .font(.subheadline.bold())
+                .photoControlStyle()
+                .frame(maxWidth: .infinity)
+            }
+        }
     }
 
     @ViewBuilder
@@ -145,37 +244,6 @@ struct SmartCleanCard: View {
                 }
             } else {
                 Text("No new suggestions.").font(.subheadline)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var Recommendations: some View {
-        VStack(spacing: 8) {
-            ForEach(plan.suggestions.prefix(3)) { suggestion in
-                HStack(spacing: 9) {
-                    if let image = suggestion.items.first {
-                        PhotoImage(photo: image, style: .thumbnail)
-                            .frame(width: 34, height: 34)
-                            .clipShape(.rect(cornerRadius: 10))
-                            .accessibilityHidden(true)
-                    }
-                    Text(suggestion.kind.title)
-                    Text(suggestion.items.count, format: .number)
-                        .foregroundStyle(.white.opacity(0.82))
-                    Spacer(minLength: 0)
-                    if suggestion.volume.bytes > 0 {
-                        Text(suggestion.volume.title)
-                            .bold()
-                    }
-                }
-                .font(.subheadline)
-                .accessibilityElement(children: .combine)
-            }
-            if plan.suggestions.count > 3 {
-                Text("+ \(plan.suggestions.count - 3) more categories")
-                    .font(.footnote)
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }

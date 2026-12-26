@@ -63,10 +63,10 @@ struct SettingsReviewPreferences: View {
             }
             SettingsDivider()
             SettingsToggle(symbol: "chart.bar.fill", color: .teal, title: "Local usage stats",
-                           detail: "Count onboarding and subscription events only on this device. Turn off to erase.",
+                           detail: "Track feature use and milestones on this device. Turn off to erase.",
                            isOn: $isMetricsEnabled)
                 .onChange(of: isMetricsEnabled) {
-                    if !isMetricsEnabled { ProductMetrics.clear() }
+                    if isMetricsEnabled { ProductMetrics.visit() } else { ProductMetrics.clear() }
                 }
             if isMetricsEnabled {
                 SettingsDivider()
@@ -107,6 +107,11 @@ private struct UsageSummary: View {
      */
 
     private let counts = ProductMetrics.counts()
+    private var tools: [HomeTool] {
+        counts.keys.filter { $0.hasPrefix("tool.") }
+            .sorted { counts[$0, default: 0] > counts[$1, default: 0] }
+            .compactMap { HomeTool(rawValue: String($0.dropFirst(5))) }
+    }
 
     /*
      MARK: - Body
@@ -117,6 +122,29 @@ private struct UsageSummary: View {
             Section("Onboarding") {
                 row("Started", .onboardingStarted)
                 row("Completed", .onboardingCompleted)
+            }
+            Section("Your activity") {
+                elapsed("First swipe", .firstSwipe)
+                elapsed("First cleanup", .cleanupCompleted)
+                row("Completed cleanups", .cleanupCompleted)
+                row("Finished battles", .battleCompleted)
+                row("Undos", .undo)
+                row("Returned the next day", .returnDayOne)
+                row("Returned on day 7", .returnDaySeven)
+            }
+            if !tools.isEmpty || counts["tool.visual"] != nil {
+                Section("Most used tools") {
+                    if let uses = counts["tool.visual"] {
+                        LabeledContent("Find similar", value: uses, format: .number)
+                    }
+                    ForEach(tools, id: \.rawValue) { tool in
+                        LabeledContent {
+                            Text(counts["tool." + tool.rawValue, default: 0], format: .number)
+                        } label: {
+                            Label(tool.title, systemImage: tool.symbol).foregroundStyle(tool.color)
+                        }
+                    }
+                }
             }
             Section("Subscriptions") {
                 row("Paywall views", .paywallShown)
@@ -135,6 +163,13 @@ private struct UsageSummary: View {
         .navigationBarTitleDisplayMode(.inline)
         .scrollContentBackground(.hidden)
         .background { PhotoCleanerBackground() }
+    }
+
+    @ViewBuilder
+    private func elapsed(_ title: LocalizedStringKey, _ event: ProductMetrics.Event) -> some View {
+        if let duration = counts["seconds." + event.rawValue] {
+            LabeledContent(title, value: Duration.seconds(duration).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated)))
+        }
     }
 
     @ViewBuilder

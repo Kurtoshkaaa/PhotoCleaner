@@ -118,7 +118,8 @@ final class OnboardingViewModel: ObservableObject {
     private func requestPhotoAccess() {
         isRequestingAccess = true
         Task {
-            _ = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+            let access = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+            UserDefaults.standard.set(access == .authorized || access == .limited, forKey: FirstReviewView.key)
             isRequestingAccess = false
             finishOnboarding()
         }

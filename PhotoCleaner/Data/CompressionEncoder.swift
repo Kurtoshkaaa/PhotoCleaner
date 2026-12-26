@@ -27,10 +27,11 @@ nonisolated struct CompressionOutput: Sendable {
 }
 
 nonisolated enum CompressionError: LocalizedError {
-    case unavailable, unsupported, changed, verification, protected
+    case unavailable, unsupported, changed, verification, protected, limit
 
     var errorDescription: String? {
         switch self {
+        case .limit: String(localized: "Couldn’t fit the entire file under this limit. Try a larger size.")
         case .unavailable: String(localized: "Open the original in Photos to download it to this device, then try again.")
         case .unsupported: String(localized: "This file can’t be compressed with these settings. Try a different quality or file.")
         case .changed: String(localized: "The original changed or is no longer available. Please select it again.")
@@ -56,19 +57,8 @@ nonisolated enum CompressionEncoder {
         let url = temporaryFile(extension: "jpg")
         do {
             let original = try thumbnail(from: source, size: 1_280)
-            try autoreleasepool {
-                let image = try thumbnail(from: source, size: recipe.edgeMaximum)
-                guard
-                    let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
-                else { throw CompressionError.unsupported }
-
-                let options = [kCGImageDestinationLossyCompressionQuality: recipe.quality] as CFDictionary
-                CGImageDestinationAddImage(destination, image, options)
-                guard
-                    CGImageDestinationFinalize(destination)
-                else { throw CompressionError.unsupported }
-
-            }
+            let limit = try getLimit(recipe, original: Int64(data.count))
+            try writePhoto(from: source, to: url, recipe: recipe, limit: limit)
             try Task.checkCancellation()
             guard
                 let copy = CGImageSourceCreateWithURL(url as CFURL, nil)
@@ -82,6 +72,72 @@ nonisolated enum CompressionEncoder {
             try? FileManager.default.removeItem(at: url)
             throw error
         }
+    }
+
+    private static func writePhoto(
+        from source: CGImageSource, to file: URL, recipe: CompressionRecipe, limit: Int64?
+    ) throws {
+        var edge = recipe.edgeMaximum
+        while edge >= 320 {
+            try Task.checkCancellation()
+            let nextEdge: Int? = try autoreleasepool {
+                let image = try thumbnail(from: source, size: edge)
+                try encode(image, quality: recipe.quality, to: file)
+                guard
+                    let limit,
+                    try fileSize(file) > limit
+                else { return nil }
+
+                // Find the highest quality within the byte budget before reducing dimensions.
+                var low = 0.46
+                var high = recipe.quality
+                try encode(image, quality: low, to: file)
+                let bytes = try fileSize(file)
+                if bytes > limit {
+                    let ratio = sqrt(Double(limit) / Double(bytes))
+                    return max(0, Int(Double(edge) * ratio * 0.92))
+                }
+
+                for _ in 0..<5 {
+                    let candidate = (low + high) / 2
+                    try encode(image, quality: candidate, to: file)
+                    if try fileSize(file) <= limit {
+                        low = candidate
+                    } else {
+                        high = candidate
+                    }
+                }
+                try encode(image, quality: low, to: file)
+                guard
+                    try fileSize(file) <= limit
+                else { throw CompressionError.limit }
+
+                return nil
+            }
+            guard
+                let nextEdge
+            else { return }
+
+            edge = nextEdge
+        }
+        throw CompressionError.limit
+    }
+
+    private static func encode(_ image: CGImage, quality: Double, to file: URL) throws {
+        try Task.checkCancellation()
+        if FileManager.default.fileExists(atPath: file.path) {
+            try FileManager.default.removeItem(at: file)
+        }
+        guard
+            let destination = CGImageDestinationCreateWithURL(file as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
+        else { throw CompressionError.unsupported }
+
+        let options = [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary
+        CGImageDestinationAddImage(destination, image, options)
+        guard
+            CGImageDestinationFinalize(destination)
+        else { throw CompressionError.unsupported }
+
     }
 
     private static func thumbnail(from source: CGImageSource, size: Int) throws -> CGImage {
@@ -109,12 +165,44 @@ nonisolated enum CompressionEncoder {
         let duration = try await asset.load(.duration)
         guard
             duration.seconds.isFinite,
-            duration.seconds > 0,
-            let session = AVAssetExportSession(asset: asset, presetName: recipe.resolution.exportPreset),
+            duration.seconds > 0
+        else { throw CompressionError.unsupported }
+
+        let limit = try getLimit(recipe, original: bytesOriginal)
+        let presets = limit.map { recipe.getVideoPresets(seconds: duration.seconds, limit: $0) } ?? [recipe.resolution.exportPreset]
+        for (index, preset) in presets.enumerated() {
+            try Task.checkCancellation()
+            do {
+                let output = try await exportVideo(
+                    asset: asset, duration: duration, audioMix: audioMix, bytesOriginal: bytesOriginal,
+                    preset: preset, limit: limit
+                ) { fraction in
+                    await progressAction((Double(index) + fraction) / Double(presets.count))
+                }
+                await progressAction(1)
+                return output
+            } catch {
+                try Task.checkCancellation()
+                guard
+                    limit != nil
+                else { throw error }
+
+            }
+        }
+        throw CompressionError.limit
+    }
+
+    private static func exportVideo(
+        asset: AVAsset, duration: CMTime, audioMix: AVAudioMix?, bytesOriginal: Int64, preset: String, limit: Int64?,
+        progressAction: @Sendable @escaping (Double) async -> Void
+    ) async throws -> CompressionOutput {
+        guard
+            let session = AVAssetExportSession(asset: asset, presetName: preset),
             session.supportedFileTypes.contains(.mp4)
         else { throw CompressionError.unsupported }
 
         session.audioMix = audioMix
+        if let limit { session.fileLengthLimit = limit }
         let url = temporaryFile(extension: "mp4")
         let states = session.states(updateInterval: 0.20)
         let observer = Task {
@@ -129,12 +217,19 @@ nonisolated enum CompressionEncoder {
         do {
             try await session.export(to: url, as: .mp4)
             try Task.checkCancellation()
+            let bytes = try fileSize(url)
+            if
+                let limit,
+                bytes > limit
+            {
+                throw CompressionError.limit
+            }
             let copy = AVURLAsset(url: url)
             let durationCopy = try await copy.load(.duration)
             let hasAudio = try await !asset.loadTracks(withMediaType: .audio).isEmpty
             let copyHasAudio = try await !copy.loadTracks(withMediaType: .audio).isEmpty
             guard
-                abs(durationCopy.seconds - duration.seconds) < 0.5,
+                abs(durationCopy.seconds - duration.seconds) < (limit == nil ? 0.5 : 0.1),
                 !hasAudio || copyHasAudio
             else { throw CompressionError.unsupported }
 
@@ -143,7 +238,7 @@ nonisolated enum CompressionEncoder {
             let compressed = try await frame(from: copy, at: time)
             try Task.checkCancellation()
             return CompressionOutput(
-                file: url, bytesOriginal: bytesOriginal, bytesCompressed: try fileSize(url),
+                file: url, bytesOriginal: bytesOriginal, bytesCompressed: bytes,
                 frameOriginal: original, frameCompressed: compressed
             )
         } catch {
@@ -165,13 +260,27 @@ nonisolated enum CompressionEncoder {
      MARK: - Helpers
      */
 
+    private static func getLimit(_ recipe: CompressionRecipe, original: Int64) throws -> Int64? {
+        guard
+            recipe.preset == .target
+        else { return nil }
+
+        guard
+            let limit = recipe.byteLimit,
+            original > 1
+        else { throw CompressionError.limit }
+
+        return min(limit, original - 1)
+    }
+
     private static func temporaryFile(extension suffix: String) -> URL {
         URL.temporaryDirectory.appending(path: "PhotoCleaner-\(UUID().uuidString).\(suffix)")
     }
 
     private static func fileSize(_ file: URL) throws -> Int64 {
         guard
-            let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+            // JPEG quality passes reuse the same path. Read a fresh stat for every candidate.
+            let size = try URL(filePath: file.path).resourceValues(forKeys: [.fileSizeKey]).fileSize,
             size > 0
         else { throw CompressionError.unsupported }
 

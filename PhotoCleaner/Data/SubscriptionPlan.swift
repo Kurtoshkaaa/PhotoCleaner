@@ -9,7 +9,11 @@ enum SubscriptionConfiguration {
 
     static let isPaywallEnabled = true
     // Temporary access ends the next time the app goes into the background.
+    #if DEBUG
     static let canSkipPaywall = true
+    #else
+    static let canSkipPaywall = false
+    #endif
 }
 
 enum SubscriptionPlan: String, CaseIterable, Identifiable {

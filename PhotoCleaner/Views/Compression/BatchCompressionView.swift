@@ -46,6 +46,7 @@ struct BatchCompressionView: View {
                 }
                 .padding(18)
             }
+            .scrollIndicators(.hidden)
             .background { PhotoCleanerBackground() }
             .navigationTitle("Batch compression")
             .navigationBarTitleDisplayMode(.inline)
@@ -80,6 +81,11 @@ struct BatchCompressionView: View {
                 }
                 .pickerStyle(.menu)
                 .tint(.white)
+                if batch.preset == .target {
+                    CompressionLimitPicker(megabytes: $batch.megabytes, accent: .indigo)
+                    Text("The limit applies to each file.")
+                        .font(.footnote.bold())
+                }
                 let volume = MediaVolume(batch.items)
                 LabeledContent("Originals", value: volume.title)
                 if let estimate = batch.estimate {

@@ -54,7 +54,7 @@ struct PhotoBattlesView: View {
             .toolbar { Button("Done") { dismiss() } }
         }
         .onReceive(library.$catalog) { _ in revision = UUID() }
-        .onReceive(library.$session) { _ in revision = UUID() }
+        .onReceive(library.$sessionRevision) { _ in revision = UUID() }
         .task(id: revision) {
             let result = await Self.getGroups(catalog: library.catalog, session: library.session, scope: scope,
                                               shouldProtectFavorites: library.isProtectingFavorites)
@@ -124,20 +124,45 @@ struct PhotoBattlesView: View {
         var results = [MediaSection]()
         for group in catalog.groups[.similar, default: []] {
             if Task.isCancelled { return [] }
-            let candidates = group.items.filter { item in
-                (scope?.contains(item.id) ?? true) && !session.isReviewed(item.id) && session.later[item.id] == nil &&
-                !catalog.idsImportant.contains(item.id) && !catalog.idsProtected.contains(item.id) &&
-                !(shouldProtectFavorites && item.isFavorite)
-            }
-            if candidates.count > 1 {
-                results.append(MediaSection(id: group.id, title: candidates[0].dateTitle, items: candidates))
+            if let eligible = group.getBattleGroup(catalog: catalog, session: session, scope: scope,
+                                                    shouldProtectFavorites: shouldProtectFavorites) {
+                results.append(eligible)
             }
         }
         return results
     }
 }
 
-private struct BattleMatch: View {
+extension MediaSection {
+
+    /*
+     MARK: - Helpers
+     */
+
+    nonisolated func getBattleGroup(catalog: MediaCatalog, session: SwipeSession, scope: Set<String>? = nil,
+                                    shouldProtectFavorites: Bool, startingWith anchor: String? = nil) -> Self? {
+        var candidates = items.filter { item in
+            (scope?.contains(item.id) ?? true) && !session.isReviewed(item.id) && session.later[item.id] == nil &&
+            !catalog.idsImportant.contains(item.id) && !catalog.idsProtected.contains(item.id) &&
+            !(shouldProtectFavorites && item.isFavorite)
+        }
+        guard
+            candidates.count > 1
+        else { return nil }
+
+        if let anchor {
+            guard
+                let position = candidates.firstIndex(where: { $0.id == anchor })
+            else { return nil }
+
+            let current = candidates.remove(at: position)
+            candidates.insert(current, at: 0)
+        }
+        return Self(id: id, title: candidates[0].dateTitle, items: candidates)
+    }
+}
+
+struct BattleMatch: View {
 
     /*
      MARK: - Properties
@@ -145,12 +170,15 @@ private struct BattleMatch: View {
 
     let group: MediaSection
     @State var game: PhotoBattle
+    var closeAction: (() -> Void)?
     @EnvironmentObject private var library: PhotosLibraryViewModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.cleanerTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @AppStorage("swipeHaptic") private var haptic = SwipeHaptic.medium
     @State private var preview: PhotoItem?
+    @State private var comparison: BattlePair?
+    @Namespace private var transitionPair
     @State private var idsReady = Set<String>()
     @State private var idsExtra = Set<String>()
     @State private var hasChanged = false
@@ -171,6 +199,7 @@ private struct BattleMatch: View {
                 Button("Undo round", systemImage: "arrow.uturn.backward") {
                     idsExtra.removeAll()
                     game.undo()
+                    ProductMetrics.record(.undo)
                 }
                 .photoControlStyle().controlSize(.large)
                 .disabled(!game.hasUndo || isSaving)
@@ -185,12 +214,32 @@ private struct BattleMatch: View {
         .background { PhotoCleanerBackground() }
         .navigationTitle(group.title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let closeAction {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close", systemImage: "xmark", action: closeAction)
+                        .disabled(isSaving)
+                }
+            }
+        }
+        .interactiveDismissDisabled(isSaving)
         .task(id: isSaving) {
             if isSaving { await apply() }
         }
         .fullScreenCover(item: $preview) { photo in PhotoPreview(photo: photo, isInspecting: true) }
+        .fullScreenCover(item: $comparison) { pair in
+            let comparison = BattleComparison(pair: pair) { identifier in
+                self.comparison = nil
+                if let identifier { game.choose(identifier, round: pair.round) }
+            }
+            if isMotionReduced {
+                comparison
+            } else {
+                comparison.navigationTransition(.zoom(sourceID: "pair", in: transitionPair))
+            }
+        }
         .alert("Photos changed", isPresented: $hasChanged) {
-            Button("OK", role: .cancel) { dismiss() }
+            Button("OK", role: .cancel) { finish() }
         } message: {
             Text("Check your selection again before adding these photos to Review.")
         }
@@ -220,6 +269,22 @@ private struct BattleMatch: View {
             }
         }
         .frame(maxWidth: 630)
+        .matchedTransitionSource(id: "pair", in: transitionPair)
+
+        if
+            let identifierFirst = pair.first,
+            let identifierSecond = pair.last,
+            let first = group.items.first(where: { $0.id == identifierFirst }),
+            let second = group.items.first(where: { $0.id == identifierSecond })
+        {
+            Button("Compare A/B", systemImage: "rectangle.split.2x1") {
+                comparison = BattlePair(first: first, second: second, round: round)
+            }
+            .photoControlStyle()
+            .controlSize(.large)
+            .accessibilityIdentifier("battle-compare")
+            .disabled(!isReady)
+        }
 
         Button("Keep both", systemImage: "heart.fill") { game.keepBoth(round: round) }
             .buttonStyle(PhotoActionStyle())
@@ -332,40 +397,51 @@ private struct BattleMatch: View {
      MARK: - Actions
      */
 
+    private func finish() {
+        if let closeAction {
+            closeAction()
+        } else {
+            dismiss()
+        }
+    }
+
     private func apply() async {
         defer { isSaving = false }
         let keep = game.finalists.union(idsExtra)
         let ids = Set(group.items.map(\.id))
-        let rest = group.items.filter { !keep.contains($0.id) }
-        let isUnchanged = await Self.arePhotosCurrent(group.items)
+        let isUnchanged = await Self.arePhotosCurrent(group.items, shouldProtectFavorites: library.isProtectingFavorites)
         if Task.isCancelled { return }
         guard
             isUnchanged,
+            let anchor = group.items.first?.id,
+            closeAction == nil || library.session.idsVisible.first == anchor,
             game.isFinished,
             !keep.isEmpty,
             keep.isSubset(of: ids),
             !library.isDeleting,
             !library.isFavoriting,
-            let current = library.catalog.groups[.similar]?.first(where: { $0.id == group.id }),
-            ids.isSubset(of: current.items.map(\.id)),
+            let position = library.catalog.positionsSimilar[anchor],
+            let groups = library.catalog.groups[.similar],
+            groups.indices.contains(position),
+            groups[position].id == group.id,
+            ids.isSubset(of: groups[position].items.map(\.id)),
             group.items.allSatisfy({ item in
                 !library.session.isReviewed(item.id) && library.session.later[item.id] == nil &&
                 !library.isProtected(item) && !library.catalog.idsImportant.contains(item.id)
             }),
-            library.queueForReview(rest, duplicateIDs: [])
+            library.finishBattle(ids, keeping: keep, anchor: anchor)
         else {
             hasChanged = true
             library.refresh()
             return
         }
 
-        library.review(keep, decision: .keep)
         library.showNotice(String(localized: "Group reviewed"))
-        dismiss()
+        finish()
     }
 
     @concurrent
-    private static func arePhotosCurrent(_ items: [PhotoItem]) async -> Bool {
+    private static func arePhotosCurrent(_ items: [PhotoItem], shouldProtectFavorites: Bool) async -> Bool {
         let assets = PHAsset.fetchAssets(withLocalIdentifiers: items.map(\.id), options: nil)
         guard
             assets.count == items.count
@@ -374,7 +450,8 @@ private struct BattleMatch: View {
         let versions = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0.asset.modificationDate ?? .distantPast) })
         return (0..<assets.count).allSatisfy { index in
             let asset = assets.object(at: index)
-            return versions[asset.localIdentifier] == (asset.modificationDate ?? .distantPast)
+            return (!shouldProtectFavorites || !asset.isFavorite) &&
+                versions[asset.localIdentifier] == (asset.modificationDate ?? .distantPast)
         }
     }
 }

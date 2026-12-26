@@ -19,6 +19,7 @@ final class BatchCompression: ObservableObject {
 
     let items: [PhotoItem]
     @Published var preset = CompressionRecipe.Preset.balanced
+    @Published var megabytes = 10
     @Published private(set) var results: [Result] = []
     @Published private(set) var isRunning = false
     @Published private(set) var isPaused = false
@@ -37,6 +38,10 @@ final class BatchCompression: ObservableObject {
     var progress: Double { (Double(results.count) + fraction) / Double(max(1, items.count)) }
 
     var estimate: Int64? {
+        guard
+            preset != .target
+        else { return nil }
+
         let recipe = CompressionRecipe(preset: preset)
         var total: Int64 = 0
         for item in items {
@@ -77,7 +82,7 @@ final class BatchCompression: ObservableObject {
         activity.start(total: items.count, isCompression: true, processed: results.count)
         isRunning = true
         isPaused = false
-        let recipe = CompressionRecipe(preset: preset)
+        let recipe = CompressionRecipe(preset: preset, megabytes: megabytes)
         task = Task {
             defer {
                 activity.finish(isPaused: isPaused && results.count < items.count)

@@ -60,6 +60,7 @@ nonisolated final class CleanerNotifications: NSObject, UNUserNotificationCenter
         case NewMediaBatch.identifier: route = "new"
         case WeeklyReview.identifier: route = "week"
         case "photoCleaner.dailyReview": route = "quick"
+        case let identifier where identifier.hasPrefix(ReviewReminder.prefix): route = "deferred"
         default: return
         }
         UserDefaults.standard.set(route, forKey: "widgetRoute")

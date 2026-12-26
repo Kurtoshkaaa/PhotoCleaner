@@ -44,6 +44,8 @@ struct SwipeSessionChecks {
     static func main() throws {
         try checkLaterAndProtection()
         try checkMixedUndo()
+        try checkSeriesAndAlbums()
+        try checkDeferredSelection()
         let photos = (1...26).map { "photo-\($0)" }
         let all = Set(photos + ["video"])
         let first = photos[0]
@@ -113,6 +115,72 @@ struct SwipeSessionChecks {
         activity.undo([first], day: archivedDay)
         precondition(activity.count(on: yesterday) == 1 && activity.today == 0)
         print("Passed Quick Clean, skip, mixed undo, restoration, decision history, duplicate protection, cross-session review, timing, preferences, favorites and daily activity")
+    }
+
+    private static func checkSeriesAndAlbums() throws {
+        var session = SwipeSession()
+        let ids = ["a", "b", "c", "d", "locked", "e"]
+        session.updatePhotos(ids, all: Set(ids), protected: ["locked"])
+        session.start(.init(title: "Subset", ids: ["a", "b", "d", "e"], isQuick: false))
+        session.swipe("a", decision: .trash)
+        precondition(session.markSingle?.identifier == "a" && session.markSingle?.isAdded == true)
+        let revision = session.revisionMarked
+        session.review(["a"], decision: .keep)
+        precondition(session.revisionMarked != revision && session.markSingle?.isAdded == false)
+        session.undo()
+        precondition(session.markSingle == nil && session.idsMarked == ["a"])
+        precondition(!session.finishBattle(["b", "locked"], keeping: ["b"], anchor: "b"))
+        precondition(!session.finishBattle(["b", "c"], keeping: [], anchor: "b"))
+        precondition(!session.finishBattle(["a", "b"], keeping: ["b"], anchor: "b"))
+        session.postpone("d", until: .distantFuture)
+        precondition(!session.finishBattle(["b", "d"], keeping: ["b"], anchor: "b"))
+        session.undo()
+        precondition(session.finishBattle(["b", "c", "d"], keeping: ["b", "c"], anchor: "b"))
+        precondition(session.idsVisible == ["e"] && session.idsMarked == ["a", "d"])
+        precondition(session.lastSwipe == "b" && session.countKept == 1 && session.progress.total == 4)
+        session.keepInAlbum("e", addedTo: "album")
+        precondition(session.albumToUndo?.albumID == "album" && session.albumToUndo?.id == "e")
+        let data = try JSONEncoder().encode(session)
+        session = try JSONDecoder().decode(SwipeSession.self, from: data)
+        session.updatePhotos(ids, all: Set(ids), protected: ["locked", "e"])
+        precondition(session.albumToUndo?.albumID == "album")
+        session.undo()
+        session.updatePhotos(ids, all: Set(ids), protected: ["locked"])
+        precondition(session.idsVisible == ["e"] && session.albumToUndo == nil)
+        session.keepInAlbum("e", addedTo: nil)
+        precondition(session.idsKept.contains("e") && session.albumToUndo == nil)
+        session.undo()
+        session.undo()
+        precondition(session.idsVisible == ["b", "d", "e"] && session.idsMarked == ["a"])
+        precondition(session.idsKept.isEmpty && session.progress.total == 1 && session.lastSwipe == "a")
+    }
+
+    private static func checkDeferredSelection() throws {
+        var session = SwipeSession()
+        let ids = ["a", "b", "c", "d", "e", "f"]
+        session.updatePhotos(ids, all: Set(ids), protected: ["f"])
+        session.start(.init(title: "Quick Clean", ids: ids, isQuick: true))
+        session.swipe("a", decision: .trash)
+        session.swipe("b", decision: .keep)
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        session.postpone("e", until: date)
+        let copy = SwipeSession.DuplicateMatch(version: date, survivorID: "b", survivorVersion: date)
+        session.queueForReview(["c"], matches: ["c": copy])
+        let history = session.idsHistory
+        session.deferReview(Set(ids), until: .distantFuture)
+        precondition(session.idsMarked.isEmpty && session.idsSessionMarked.isEmpty)
+        precondition(session.idsHistory == ["b"] && session.idsKept == ["b"])
+        precondition(session.duplicateMatches?["c"] == nil)
+        precondition(session.later.keys.sorted() == ["a", "c", "d", "e"] && session.idsVisible.isEmpty)
+        var restored = try JSONDecoder().decode(SwipeSession.self, from: JSONEncoder().encode(session))
+        restored.updatePhotos(ids, all: Set(ids), protected: ["f"])
+        restored.undo()
+        precondition(restored.idsSessionMarked.isEmpty && restored.idsMarked == ["a", "c"])
+        precondition(restored.idsHistory == history && restored.duplicateMatches?["c"]?.survivorID == "b")
+        session.undo()
+        precondition(session.idsMarked == ["a", "c"] && session.idsSessionMarked == ["a", "c"])
+        precondition(session.later == ["e": date] && session.idsHistory == history && session.idsVisible == ["d"])
+        precondition(session.progress.today == 3)
     }
 
     private static func checkMixedUndo() throws {

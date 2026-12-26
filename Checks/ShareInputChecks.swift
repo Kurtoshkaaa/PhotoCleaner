@@ -35,6 +35,9 @@ struct ShareInputChecks {
         let output = try await source.encode(preset: .balanced) { _ in }
         precondition(output.bytesOriginal == Int64(original.count) && output.bytesCompressed > 0)
         output.discard()
+        let limited = try await source.encode(preset: .target, megabytes: 1) { _ in }
+        precondition(limited.bytesCompressed <= 1_000_000 && limited.bytesCompressed > 0)
+        limited.discard()
         let checked = try Data(contentsOf: file)
         precondition(checked == original)
     }

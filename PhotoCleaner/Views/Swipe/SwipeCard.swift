@@ -28,8 +28,10 @@ struct SwipeCard: View {
     let decision: SwipeSession.Decision?
     let setReadyAction: (Bool) -> Void
     let canSkip: Bool
+    let toggleControlsAction: () -> Void
     let previewAction: (Bool) -> Void
     let favoriteAction: () -> Void
+    let albumAction: () -> Void
     let postponeAction: (Int) -> Void
     let moveAction: () -> Void
     @AppStorage("swipeUp") private var up = SwipeShortcut.favorite
@@ -75,6 +77,7 @@ struct SwipeCard: View {
     }
 
     private let threshold: CGFloat = 80
+    private var cornerRadius: CGFloat { isFocused ? 0 : 30 }
 
     private var strength: Double {
         if isVertical && shortcut == .off { return 0 }
@@ -115,11 +118,13 @@ struct SwipeCard: View {
                         PhotoOverlay
                     }
                 }
-                .clipShape(.rect(cornerRadius: 30))
+                .clipShape(.rect(cornerRadius: cornerRadius))
                 .overlay {
-                    RoundedRectangle(cornerRadius: 30)
-                        .strokeBorder(.white.opacity(0.22), lineWidth: 1)
-                    RoundedRectangle(cornerRadius: 30)
+                    if !isFocused {
+                        RoundedRectangle(cornerRadius: cornerRadius)
+                            .strokeBorder(.white.opacity(0.22), lineWidth: 1)
+                    }
+                    RoundedRectangle(cornerRadius: cornerRadius)
                         .strokeBorder(
                             LinearGradient(colors: [tint, .white, tint],
                                            startPoint: UnitPoint(x: strength - 1, y: 0),
@@ -128,7 +133,7 @@ struct SwipeCard: View {
                         )
                         .opacity(strength)
                     if !isMotionReduced {
-                        RoundedRectangle(cornerRadius: 30)
+                        RoundedRectangle(cornerRadius: cornerRadius)
                             .strokeBorder(.radialGradient(colors: [.white, .white.opacity(0)], center: UnitPoint(
                                 x: 0.5 + min(0.5, max(-0.5, translation.width / 180)),
                                 y: 0.5 + min(0.5, max(-0.5, translation.height / 180))),
@@ -137,12 +142,12 @@ struct SwipeCard: View {
                             .allowsHitTesting(false)
                     }
                 }
-                .contentShape(.rect(cornerRadius: 30))
+                .contentShape(.rect(cornerRadius: cornerRadius))
                 .shadow(color: .black.opacity(0.26), radius: 12, y: 5)
                 .brightness(-0.12 * depth)
-                .scaleEffect(1 - 0.052 * depth, anchor: .bottom)
-                .offset(y: 9 * depth)
-                .rotation3DEffect(.degrees(isMotionReduced ? 0 : -2 * depth), axis: (x: 1, y: 0, z: 0))
+                .scaleEffect(isFocused ? 1 : 1 - 0.052 * depth, anchor: .bottom)
+                .offset(y: isFocused ? 0 : 9 * depth)
+                .rotation3DEffect(.degrees(isMotionReduced || isFocused ? 0 : -2 * depth), axis: (x: 1, y: 0, z: 0))
                 .animation(isMotionReduced ? nil : .easeOut(duration: 0.22), value: isRevealed)
                 .rotationEffect(.degrees(isMotionReduced ? 0 : offset / max(width, 1) * 12))
                 .offset(x: isMotionReduced ? 0 : offset, y: isVertical && canPerformShortcut && !isMotionReduced ? translation.height * 0.44 : 0)
@@ -179,7 +184,13 @@ struct SwipeCard: View {
                 .contentShape(.rect)
                 .gesture(
                     TapGesture(count: 2).onEnded { previewAction(true) }
-                        .exclusively(before: TapGesture().onEnded { previewAction(false) })
+                        .exclusively(before: TapGesture().onEnded {
+                            if isFocused {
+                                toggleControlsAction()
+                            } else {
+                                previewAction(false)
+                            }
+                        })
                 )
                 .onLongPressGesture { previewAction(true) }
                 .allowsHitTesting(isReady)
@@ -215,8 +226,6 @@ struct SwipeCard: View {
                 .padding(.vertical, 9)
                 .photoGlass(in: .rect(cornerRadius: 20), tint: isGlassEnabled ? nil : PhotoCleanerStyle.surface)
                 .allowsHitTesting(false)
-                .opacity(isFocused ? 0 : 1)
-                .accessibilityHidden(isFocused)
 
                 Spacer(minLength: 10)
 
@@ -229,6 +238,9 @@ struct SwipeCard: View {
             }
             .foregroundStyle(.white)
             .padding(14)
+            .opacity(isFocused ? 0 : 1)
+            .allowsHitTesting(!isFocused)
+            .accessibilityHidden(isFocused)
         }
         .overlay(alignment: movesRight ? .topLeading : .topTrailing) {
             Label(title, systemImage: symbol)
@@ -241,6 +253,7 @@ struct SwipeCard: View {
                 .scaleEffect(isMotionReduced ? 1 : 0.78 + 0.22 * strength)
                 .rotationEffect(.degrees(isMotionReduced ? 0 : (movesRight ? -9 : 9) * strength))
                 .padding(20)
+                .padding(.top, isFocused ? 98 : 0)
                 .opacity(strength)
                 .accessibilityHidden(true)
         }
@@ -270,6 +283,7 @@ struct SwipeCard: View {
                 } else {
                     switch distance < 0 ? up : down {
                     case .favorite: favoriteAction()
+                    case .album: albumAction()
                     case .tomorrow: postponeAction(1)
                     case .week: postponeAction(7)
                     case .move: if canSkip { moveAction() }

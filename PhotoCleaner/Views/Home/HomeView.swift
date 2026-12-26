@@ -11,7 +11,13 @@ struct HomeView: View {
     @Environment(\.cleanerTheme) private var theme
     @Environment(\.dynamicTypeSize) private var sizeText
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
-    @AppStorage("quickCleanCount") private var quickCleanCount = 20
+    @AppStorage(CleanupFocus.key) private var focus: CleanupFocus = .space
+    @AppStorage("quickCleanCount") private var countQuick = 20
+    @State private var quick = [PhotoItem]()
+    @State private var revision = UUID()
+    @State private var isShowingTools = false
+    @State private var toolPending: HomeTool?
+    @AppStorage(HomeTool.pinsKey) private var pins = ""
     @AppStorage("dailyReviewGoal") private var dailyGoal = 20
     @AppStorage("homeBlockOrder") private var order = ""
     @State private var isEditingHome = false
@@ -32,7 +38,7 @@ struct HomeView: View {
 
     private var blocks: [HomeBlock] {
         let hidden = HomeBlock.hidden(blocksHidden)
-        return HomeBlock.ordered(order).filter { !hidden.contains($0) }
+        return HomeBlock.ordered(order, focus: focus).filter { !hidden.contains($0) }
     }
 
     /*
@@ -43,34 +49,31 @@ struct HomeView: View {
         PhotoPage(title: "PhotoCleaner") {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    let visible = blocks
+                    Greeting
                     if library.photos.isEmpty {
                         EmptyLibrary
                     } else {
-                        Greeting
-
-                        if blocks.contains(.actions) {
-                            if shouldResume {
-                                Session
-                            } else if !library.additions.items.isEmpty {
-                                NewLink
-                            }
-                        }
-
-                        ForEach(blocks, id: \.self) { block in
+                        ForEach(visible, id: \.self) { block in
                             switch block {
-                            case .today: SmartCleanCard { planSelected = $0 }
+                            case .today:
+                                SmartCleanCard(focus: focus, openAction: { tool = $0 }) {
+                                    planSelected = $0
+                                }
                             case .actions:
-                                if
-                                    !shouldResume,
-                                    library.additions.items.isEmpty
-                                {
+                                if shouldResume {
+                                    Session
+                                } else if !quick.isEmpty {
                                     QuickClean
                                 }
-                                if shouldResume || library.additions.items.isEmpty {
+                                HomeTools(tool: $tool) { isShowingTools = true }
+                                if
+                                    !library.additions.items.isEmpty,
+                                    !HomeTool.getPins(pins, focus: focus).contains(.new)
+                                {
                                     NewLink
                                 }
                                 if !session.later.isEmpty { LaterCard() }
-                                HomeTools(tool: $tool)
                                 PinnedRulesRow()
                             case .reports:
                                 ReportLink
@@ -79,7 +82,8 @@ struct HomeView: View {
                                 ScanHeader
                                 CollectionFilters
                                 Collections
-                            case .memories: Memories
+                            case .memories:
+                                Memories
                             }
                         }
                     }
@@ -87,6 +91,20 @@ struct HomeView: View {
                 .padding(.bottom, 26)
             }
             .scrollIndicators(.hidden)
+            .onReceive(library.$sessionRevision) { _ in revision = UUID() }
+            .onChange(of: countQuick) { revision = UUID() }
+            .onChange(of: focus, initial: true) {
+                switch focus {
+                case .screenshots: collectionFilter = .screenshots
+                case .videos: collectionFilter = .videos
+                case .similar: collectionFilter = .photos
+                case .organize, .space: collectionFilter = .highlights
+                }
+            }
+            .task(id: revision) {
+                let items = await Self.getQuickItems(session, count: countQuick, catalog: library.catalog)
+                if !Task.isCancelled { quick = items }
+            }
             .refreshable {
                 isRefreshing = true
                 defer { isRefreshing = false }
@@ -117,18 +135,16 @@ struct HomeView: View {
                 navigation.destination = ""
             }
             .sheet(isPresented: $isEditingHome) { HomeEditor(order: $order) }
-            .sheet(item: $tool) { selection in
-                switch selection {
-                case .modes: SessionPicker()
-                case .battle: PhotoBattlesView()
-                case .rules: SavedRulesView()
-                case .events: MomentsView()
-                case .videos: VideoMatchesView()
-                case .compress: CompressionView()
-                case .new: NewMediaView()
-                case .storage: StorageInsightsView()
+            .sheet(isPresented: $isShowingTools, onDismiss: launchPendingTool) {
+                ToolCatalogView { chosen in
+                    toolPending = chosen
+                    isShowingTools = false
                 }
             }
+            .onChange(of: tool) {
+                if let tool { ProductMetrics.recordTool(tool.rawValue) }
+            }
+            .sheet(item: $tool, content: toolScreen)
             .sheet(item: $planSelected) { plan in
                 SmartCleanReview(plan: plan)
             }
@@ -143,6 +159,71 @@ struct HomeView: View {
     }
 
     @ViewBuilder
+    private func toolScreen(_ selection: HomeTool) -> some View {
+        switch selection {
+        case .modes: SessionPicker()
+        case .battle: PhotoBattlesView()
+        case .rules: SavedRulesView()
+        case .events: MomentsView()
+        case .videos: VideoMatchesView()
+        case .compress: CompressionView()
+        case .new: NewMediaView()
+        case .storage: StorageInsightsView()
+        case .duplicates: CollectionView(kind: .duplicates)
+        case .blurry: CollectionView(kind: .blurry)
+        case .similar: CollectionView(kind: .similar)
+        case .screenshots: CollectionView(kind: .screenshots)
+        case .oldScreens: CollectionView(kind: .oldScreenshots)
+        case .large: CollectionView(kind: .large)
+        case .allVideos: CollectionView(kind: .videos)
+        case .live: CollectionView(kind: .live)
+        case .safeShare: SafeSharePicker()
+        case .screenshotTimeline: ScreenshotTimelineView()
+        case .deferred: DeferredReviewView()
+        case .habits: HabitSuggestionsView()
+        case .albums: MagicAlbumsView()
+        case .wrapped: MonthlyRecap(month: library.catalog.day, progress: session.progress)
+        case .protection:
+            NavigationStack {
+                ProtectionView()
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Cancel") { tool = nil }
+                        }
+                    }
+            }
+        case .textIndex:
+            NavigationStack {
+                TextSearchSettings()
+                    .toolbar { Button("Done") { tool = nil } }
+            }
+        }
+    }
+
+    /*
+     MARK: - Actions
+     */
+
+    @concurrent
+    private static func getQuickItems(_ session: SwipeSession, count: Int, catalog: MediaCatalog) async -> [PhotoItem] {
+        let ids = session.getNextQuick(count: count)
+        return ids.filter { !session.isReviewed($0) }.compactMap { catalog.byID[$0] }
+    }
+
+    private func launchPendingTool() {
+        guard
+            let toolPending
+        else { return }
+
+        self.toolPending = nil
+        tool = toolPending
+    }
+
+    /*
+     MARK: - Content
+     */
+
+    @ViewBuilder
     private var Greeting: some View {
         HStack {
             let hour = Calendar.current.component(.hour, from: .now)
@@ -151,10 +232,49 @@ struct HomeView: View {
                 .font(.system(.headline, design: .rounded, weight: .bold))
                 .foregroundStyle(theme.light)
             Spacer()
+            if library.photos.isEmpty || !blocks.contains(.actions) {
+                Button("All tools", systemImage: "square.grid.2x2.fill") { isShowingTools = true }
+                    .labelStyle(.iconOnly)
+                    .photoControlStyle()
+                    .accessibilityIdentifier("home-tools")
+            }
             Button("Customize Home", systemImage: "slider.horizontal.3") { isEditingHome = true }
                 .labelStyle(.iconOnly)
                 .photoControlStyle()
         }
+    }
+
+    @ViewBuilder
+    private var QuickClean: some View {
+        Button {
+            library.startQuick()
+            navigation.showSwipe()
+        } label: {
+            HStack(spacing: 14) {
+                if !sizeText.isAccessibilitySize {
+                    HomePreviews(items: quick)
+                }
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Quick Clean")
+                        .font(.system(.headline, design: .rounded, weight: .bold))
+                    Text("^[\(quick.count) photo](inflect: true) to review")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "play.fill")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .frame(width: 42, height: 42)
+                    .background(theme.color.gradient, in: .circle)
+                    .accessibilityHidden(true)
+            }
+            .multilineTextAlignment(.leading)
+            .padding(14)
+            .photoGlass(in: .rect(cornerRadius: 24), isInteractive: true)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("home-quick")
     }
 
     @ViewBuilder
@@ -238,48 +358,6 @@ struct HomeView: View {
     }
 
     @ViewBuilder
-    private var QuickClean: some View {
-        let ids = session.getNextQuick(count: quickCleanCount)
-        let count = ids.filter { !session.isReviewed($0) }.count
-        Button {
-            if ids.isEmpty {
-                isActivityPresented = true
-            } else {
-                library.startQuick()
-                navigation.showSwipe()
-            }
-        } label: {
-            HStack(spacing: 14) {
-                if !sizeText.isAccessibilitySize {
-                    Image(.onboardingImageStep1)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 70)
-                        .accessibilityHidden(true)
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(count < ids.count ? "Resume Quick Clean" : "Quick Clean")
-                        .font(.system(.headline, design: .rounded, weight: .bold))
-                    Text(count == 0 ? "See your progress" : "^[\(count) photo](inflect: true) to review")
-                        .font(.subheadline)
-                        .foregroundStyle(PhotoCleanerStyle.secondaryText)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: count == 0 ? "chart.bar.fill" : "play.fill")
-                    .foregroundStyle(.white)
-                    .frame(width: 42, height: 42)
-                    .background(theme.color.gradient, in: .circle)
-                    .accessibilityHidden(true)
-            }
-            .multilineTextAlignment(.leading)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .photoGlass(in: .rect(cornerRadius: 24), isInteractive: true)
-        }
-        .buttonStyle(.plain)
-    }
-
-    @ViewBuilder
     private var ReportLink: some View {
         Button { isReportPresented = true } label: {
             HStack(spacing: 12) {
@@ -340,7 +418,7 @@ struct HomeView: View {
                 ForEach(CollectionFilter.allCases, id: \.self) { filter in
                     let isSelected = collectionFilter == filter
                     Button {
-                        collectionFilter = filter
+                        withAnimation(isMotionReduced ? nil : .snappy) { collectionFilter = filter }
                     } label: {
                         Text(LocalizedStringKey(filter.rawValue))
                             .font(.subheadline.bold())
@@ -379,6 +457,7 @@ struct HomeView: View {
         .scrollTargetBehavior(.viewAligned)
         .scrollIndicators(.hidden)
         .id(collectionFilter)
+        .transition(.opacity)
     }
 
     @ViewBuilder

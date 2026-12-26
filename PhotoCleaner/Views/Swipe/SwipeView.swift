@@ -10,6 +10,7 @@ struct SwipeView: View {
     @EnvironmentObject private var navigation: RootViewModel
     @Environment(\.dynamicTypeSize) private var sizeText
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
+    @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverEnabled
 
     @AppStorage("swipeReach") private var reach = SwipeReach.middle
     @AppStorage("swipeReversed") private var isReversed = false
@@ -32,10 +33,29 @@ struct SwipeView: View {
     @State private var undoOrigin: SwipeSession.Decision?
     @State private var isShowingHistory = false
     @State private var isFocusMode = false
+    @State private var areControlsHidden = false
+    @State private var groupBattle: MediaSection?
+    @State private var itemAlbum: PhotoItem?
+    @State private var shouldShowGoalAfterBattle = false
     @State private var accents: [String: Color] = [:]
     @State private var feedback: SwipeCard.Feedback?
 
     private var isFocused: Bool { isFocusMode && !library.photosVisible.isEmpty }
+
+    private var canHideControls: Bool {
+        guard
+            isFocused,
+            !isVoiceOverEnabled,
+            !sizeText.isAccessibilitySize,
+            session.timeRemaining == nil,
+            let identifier = session.idsVisible.first,
+            idsReady.contains(identifier)
+        else { return false }
+
+        return true
+    }
+
+    private var shouldHideControls: Bool { canHideControls && areControlsHidden }
 
     private var canRunTimer: Bool {
         guard
@@ -46,6 +66,8 @@ struct SwipeView: View {
             !library.isFavoriting,
             photoPreview == nil,
             itemCompression == nil,
+            groupBattle == nil,
+            itemAlbum == nil,
             !isGoalReached,
             recentItem == nil,
             photoDetails == nil,
@@ -82,6 +104,15 @@ struct SwipeView: View {
             let undoOrigin
         else { return .opacity }
 
+        if
+            undoOrigin == .trash,
+            !isFocused
+        {
+            return .scale(scale: 0.18, anchor: .bottomTrailing)
+                .combined(with: .offset(y: 96))
+                .combined(with: .opacity)
+        }
+
         return .move(edge: undoOrigin.goesRight(isReversed: isReversed) ? .trailing : .leading)
             .combined(with: .scale(scale: 0.94, anchor: .bottom))
             .combined(with: .opacity)
@@ -105,14 +136,25 @@ struct SwipeView: View {
                     Text("Photos you add to your library will appear here.")
                 }
             } else if let photo = library.photosVisible.first {
-                ProgressHeader
+                if !isFocused { ProgressHeader }
 
                 /*
                  */
 
                 Color.clear
-                    .overlay { CardStack.disabled(isTimerPaused) }
+                    .overlay {
+                        CardStack
+                            .disabled(isTimerPaused)
+                            .padding(.horizontal, isFocused ? -20 : 0)
+                            .ignoresSafeArea(edges: isFocused ? .vertical : [])
+                    }
                     .matchedTransitionSource(id: "current", in: transitionCard)
+                    .overlay(alignment: .topLeading) {
+                        if !isFocused {
+                            battleLink(for: photo)
+                                .padding(14)
+                        }
+                    }
                     .overlay {
                         if
                             !isMotionReduced, undoDistance > 0, session.canUndo,
@@ -135,13 +177,16 @@ struct SwipeView: View {
                                 .background(.black.opacity(0.7), in: .rect(cornerRadius: 30))
                         }
                     }
+                    .overlay {
+                        if isFocused { cinemaControls(for: photo) }
+                    }
                     .transition(.asymmetric(insertion: undoTransition, removal: .identity))
                     .task(id: photo.id) { await library.measureIfNeeded(photo) }
                     .task(id: photo.id) {
                         let allowed = await CompressionLibrary.canCompress(photo)
                         if !Task.isCancelled { idCompressible = allowed ? photo.id : nil }
                     }
-                    .padding(.bottom, 12)
+                    .padding(.bottom, isFocused ? 0 : 12)
 
                 /*
                  */
@@ -151,25 +196,36 @@ struct SwipeView: View {
                         .disabled(decision != nil || undoOrigin != nil)
                 }
 
-                PhotoDecisionBar {
-                    if reach == .left { UndoButton }
-                    decisionButton(.getChoice(isRight: false, isReversed: isReversed), photo: photo)
-                    if reach == .middle { UndoButton }
-                    decisionButton(.getChoice(isRight: true, isReversed: isReversed), photo: photo)
-                    if reach == .right { UndoButton }
-                }
-                .frame(maxWidth: reach == .middle ? .infinity : 320)
-                .frame(maxWidth: .infinity, alignment: reach == .left ? .leading : .trailing)
-                .disabled(isTimerPaused)
-                .allowsHitTesting(decision == nil && undoOrigin == nil)
-                .padding(.top, 4)
-                .padding(.bottom, 12)
+                if !isFocused { decisions(for: photo) }
             } else {
                 SessionSummary
             }
         }
+        .statusBarHidden(isFocused)
+        .task(id: canHideControls && !areControlsHidden && canRunTimer) {
+            guard
+                canHideControls,
+                !areControlsHidden,
+                canRunTimer
+            else { return }
+
+            do {
+                try await Task.sleep(for: .seconds(3.5))
+                areControlsHidden = true
+            } catch {}
+        }
+        .fullScreenCover(item: $groupBattle, onDismiss: finishBattle) { group in
+            if isMotionReduced {
+                match(for: group)
+            } else {
+                match(for: group).navigationTransition(.zoom(sourceID: "current", in: transitionCard))
+            }
+        }
         .sheet(item: $recentItem) { item in
             DecisionEditor(photo: item)
+        }
+        .sheet(item: $itemAlbum) { item in
+            SwipeAlbumPicker(photo: item)
         }
         .animation(isMotionReduced ? nil : .easeInOut(duration: 0.24), value: photoAccent)
         .task(id: undoOrigin) {
@@ -186,6 +242,7 @@ struct SwipeView: View {
         .onChange(of: session.batch?.timerID) { isTimerPaused = false }
         .onChange(of: session.idsVisible.first) {
             feedback = nil
+            if session.idsVisible.isEmpty { isFocusMode = false }
         }
         .sheet(item: $itemCompression) { item in
             NavigationStack {
@@ -203,7 +260,11 @@ struct SwipeView: View {
                 ledger.completed + value >= ledger.target,
                 navigation.sectionSelected == .swipe
             {
-                isGoalReached = true
+                if groupBattle == nil {
+                    isGoalReached = true
+                } else {
+                    shouldShowGoalAfterBattle = true
+                }
             }
         }
         .sensoryFeedback(.success, trigger: isGoalReached) { _, reached in reached && haptic != .off }
@@ -253,17 +314,21 @@ struct SwipeView: View {
                     decision: isCurrent ? decision : nil,
                     setReadyAction: { setReady($0, for: item.id) },
                     canSkip: session.canSkip,
+                    toggleControlsAction: {
+                        if canHideControls { areControlsHidden.toggle() }
+                    },
                     previewAction: { zoom in
                         isZoomed = zoom
                         photoPreview = item
                     },
                     favoriteAction: { library.favorite(item) },
+                    albumAction: { itemAlbum = item },
                     postponeAction: { library.postpone(item.id, days: $0) },
                     moveAction: { library.skip(item.id) },
                     swipeAction: { swipe($0, photo: item) }
                 )
                 .zIndex(Double(3 - index))
-                .transition(.asymmetric(insertion: undoTransition, removal: .identity))
+                .transition(.asymmetric(insertion: isCurrent ? undoTransition : .opacity, removal: .identity))
                 .allowsHitTesting(undoOrigin == nil)
             }
         }
@@ -274,11 +339,96 @@ struct SwipeView: View {
      */
 
     @ViewBuilder
+    private func battleLink(for photo: PhotoItem) -> some View {
+        if
+            !photo.isVideo,
+            library.catalog.positionsSimilar[photo.id] != nil
+        {
+            SwipeSeriesButton(item: photo) { groupBattle = $0 }
+                .opacity(feedback == nil ? 1 : 0)
+                .disabled(isTimerPaused || decision != nil || undoOrigin != nil || feedback != nil)
+        }
+    }
+
+    @ViewBuilder
+    private func match(for group: MediaSection) -> some View {
+        NavigationStack {
+            if let game = PhotoBattle(identifiers: group.items.map(\.id)) {
+                BattleMatch(group: group, game: game, closeAction: { groupBattle = nil })
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func cinemaControls(for photo: PhotoItem) -> some View {
+        VStack(spacing: 8) {
+            ProgressLine
+            VStack(alignment: .leading, spacing: 10) {
+                ProgressHeader
+                battleLink(for: photo)
+            }
+            .background {
+                LinearGradient(colors: [.black.opacity(0.66), .clear], startPoint: .top, endPoint: .bottom)
+                    .padding(.horizontal, -20)
+                    .padding(.bottom, -26)
+                    .ignoresSafeArea(edges: .top)
+                    .allowsHitTesting(false)
+            }
+            .opacity(shouldHideControls ? 0 : 1)
+            .allowsHitTesting(!shouldHideControls)
+            .accessibilityHidden(shouldHideControls)
+
+            Spacer(minLength: 0)
+
+            decisions(for: photo)
+                .background {
+                    LinearGradient(colors: [.clear, .black.opacity(0.76)], startPoint: .top, endPoint: .bottom)
+                        .padding(.horizontal, -20)
+                        .padding(.top, -40)
+                        .ignoresSafeArea(edges: .bottom)
+                        .allowsHitTesting(false)
+                }
+                .opacity(shouldHideControls ? 0 : 1)
+                .allowsHitTesting(!shouldHideControls)
+                .accessibilityHidden(shouldHideControls)
+        }
+        .padding(.top, 8)
+        .environment(\.colorScheme, .dark)
+        .animation(isMotionReduced ? nil : .easeInOut(duration: 0.22), value: shouldHideControls)
+    }
+
+    @ViewBuilder
+    private func decisions(for photo: PhotoItem) -> some View {
+        PhotoDecisionBar {
+            if reach == .left { UndoButton }
+            decisionButton(.getChoice(isRight: false, isReversed: isReversed), photo: photo)
+            if reach == .middle { UndoButton }
+            decisionButton(.getChoice(isRight: true, isReversed: isReversed), photo: photo)
+            if reach == .right { UndoButton }
+        }
+        .frame(maxWidth: reach == .middle ? .infinity : 320)
+        .frame(maxWidth: .infinity, alignment: reach == .left ? .leading : .trailing)
+        .disabled(isTimerPaused)
+        .allowsHitTesting(decision == nil && undoOrigin == nil)
+        .padding(.top, 4)
+        .padding(.bottom, 12)
+    }
+
+    @ViewBuilder
+    private var ProgressLine: some View {
+        ProgressView(value: Double(session.countReviewed), total: Double(max(1, session.ids.count)))
+            .tint(theme.light)
+            .shadow(color: theme.color.opacity(0.72), radius: 5)
+            .accessibilityHidden(true)
+            .allowsHitTesting(false)
+    }
+
+    @ViewBuilder
     private var ProgressHeader: some View {
         VStack(spacing: 10) {
             HStack(spacing: 6) {
                 if isFocused {
-                    Button("Exit focus mode", systemImage: "xmark", action: toggleFocus)
+                    Button("Exit cinema mode", systemImage: "xmark", action: toggleFocus)
                         .labelStyle(.iconOnly)
                         .photoControlStyle()
                         .controlSize(.large)
@@ -343,10 +493,7 @@ struct SwipeView: View {
                 }
             }
 
-            ProgressView(value: Double(session.countReviewed), total: Double(session.ids.count))
-                .tint(theme.light)
-                .shadow(color: theme.color.opacity(0.72), radius: 5)
-                .accessibilityHidden(true)
+            if !isFocused { ProgressLine }
         }
         .animation(isMotionReduced ? nil : .snappy(duration: 0.24), value: session.countReviewed)
     }
@@ -362,8 +509,13 @@ struct SwipeView: View {
                         }
                     }
                 }
-                Button(isFocused ? "Exit focus mode" : "Focus mode", systemImage: "viewfinder", action: toggleFocus)
+                Button(isFocused ? "Exit cinema mode" : "Cinema mode", systemImage: "viewfinder", action: toggleFocus)
+                    .accessibilityIdentifier("swipe-cinema")
                 if isFocused {
+                    Button("View full photo", systemImage: "arrow.up.left.and.arrow.down.right") {
+                        isZoomed = false
+                        photoPreview = item
+                    }
                     Button("Decision history", systemImage: "clock.arrow.circlepath") {
                         isShowingHistory = true
                     }
@@ -373,6 +525,9 @@ struct SwipeView: View {
                 Divider()
                 Button("Favorite and keep", systemImage: "heart.fill") { library.favorite(item) }
                     .disabled(isTimerPaused)
+                Button("Keep in album", systemImage: "rectangle.stack.fill") { itemAlbum = item }
+                    .disabled(isTimerPaused)
+                    .accessibilityIdentifier("swipe-album")
                 Button("Move to end", systemImage: "arrow.down.to.line") { library.skip(item.id) }
                     .disabled(!session.canSkip || isTimerPaused)
                 Button("Compress", systemImage: "arrow.down.right.and.arrow.up.left") {
@@ -554,6 +709,7 @@ struct SwipeView: View {
             .padding(.vertical, 20)
         }
         .defaultScrollAnchor(.center, for: .alignment)
+        .scrollIndicators(.hidden)
         .onAppear { isSummaryVisible = true }
         .onDisappear { isSummaryVisible = false }
         .sensoryFeedback(.success, trigger: isSummaryVisible) { _, visible in
@@ -579,8 +735,16 @@ struct SwipeView: View {
     }
 
     private func toggleFocus() {
+        areControlsHidden = false
         withAnimation(isMotionReduced ? nil : .snappy(duration: 0.28)) {
             isFocusMode.toggle()
+        }
+    }
+
+    private func finishBattle() {
+        if shouldShowGoalAfterBattle {
+            shouldShowGoalAfterBattle = false
+            isGoalReached = true
         }
     }
 

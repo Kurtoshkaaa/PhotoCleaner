@@ -45,6 +45,7 @@ struct MomentsView: View {
                 }
                 .padding(18)
             }
+            .scrollIndicators(.hidden)
             .navigationTitle(isTravel ? "Trips" : "Events")
             .background { PhotoCleanerBackground() }
             .toolbar { Button("Done") { dismiss() } }
@@ -83,11 +84,13 @@ struct MomentDetail: View {
     let moment: MediaMoment
     let closeAction: () -> Void
     var isMonth = false
+    var isSuggestion = false
     @EnvironmentObject private var library: PhotosLibraryViewModel
     @EnvironmentObject private var navigation: RootViewModel
     @State private var selected = Set<String>()
     @State private var isNaming = false
     @State private var isSaving = false
+    @State private var hasCreatedAlbum = false
     @State private var name = ""
     @State private var message: String?
 
@@ -97,16 +100,27 @@ struct MomentDetail: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            Text(isMonth ? "Choose the photos you kept to create a monthly album." : "Select the photos to keep or save to an album. Swipe through the rest.")
-                .font(.footnote).foregroundStyle(.secondary)
+            Group {
+                if isSuggestion {
+                    Text("Tap photos to include or exclude them. The originals stay in your library.")
+                } else {
+                    Text(isMonth ? "Choose the photos you kept to create a monthly album." : "Select the photos to keep or save to an album. Swipe through the rest.")
+                }
+            }
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
             PhotoGrid(photos: moment.items, isSelecting: true, idsSelected: $selected)
             Button("Create album · \(selected.count)", systemImage: "folder.badge.plus") {
                 name = moment.title
                 isNaming = true
             }
             .photoControlStyle()
-            .disabled(selected.isEmpty || isSaving)
-            if !isMonth {
+            .disabled(selected.isEmpty || isSaving || hasCreatedAlbum)
+            if
+                !isMonth,
+                !isSuggestion
+            {
                 Button(selected.isEmpty ? "Swipe collection" : "Keep selected and swipe the rest") {
                     let fresh = selected.subtracting(library.session.idsKept)
                     if !fresh.isEmpty { library.review(fresh, decision: .keep) }
@@ -130,6 +144,10 @@ struct MomentDetail: View {
         .padding().background { PhotoCleanerBackground() }
         .navigationTitle(moment.title).navigationBarTitleDisplayMode(.inline)
         .task(id: moment.id) {
+            if isSuggestion {
+                selected = Set(moment.items.map(\.id))
+                return
+            }
             let kept = library.session.idsKept
             selected = Set(moment.items.lazy.map(\.id).filter(kept.contains))
         }
@@ -154,8 +172,12 @@ struct MomentDetail: View {
             defer { isSaving = false }
             do {
                 try await MediaMoment.createAlbum(title: name, ids: selection)
-                let fresh = selection.subtracting(library.session.idsKept)
-                if !fresh.isEmpty { library.review(fresh, decision: .keep) }
+                if isSuggestion {
+                    hasCreatedAlbum = true
+                } else {
+                    let fresh = selection.subtracting(library.session.idsKept)
+                    if !fresh.isEmpty { library.review(fresh, decision: .keep) }
+                }
                 library.refresh()
                 message = String(localized: "Album created")
             } catch {

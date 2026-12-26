@@ -27,3 +27,14 @@
 "The original changed or is no longer available. Please select it again." = "Оригинал изменился или больше недоступен. Выберите его снова.";
 "Couldn’t verify the saved copy in Photos. The original is safe." = "Не удалось проверить копию в «Фото». Оригинал сохранён.";
 "This original is protected. Both files will stay in Photos." = "Оригинал защищён. Обе версии останутся в «Фото».";
+
+"File size limit" = "Лимит размера";
+"%lld MB" = "%lld МБ";
+"≤ %lld MB" = "≤ %lld МБ";
+"Size in MB" = "Размер в МБ";
+"Apply" = "Применить";
+"Cancel" = "Отмена";
+"Enter a whole number from 1 to 5000 MB." = "Введите целое число от 1 до 5000 МБ.";
+"Custom size" = "Свой размер";
+"Quality adapts to fit. We check the final size before sharing or saving." = "Качество подберём автоматически. Проверим размер перед отправкой или сохранением.";
+"Couldn’t fit the entire file under this limit. Try a larger size." = "Не удалось сжать файл целиком до этого размера. Попробуйте увеличить лимит.";

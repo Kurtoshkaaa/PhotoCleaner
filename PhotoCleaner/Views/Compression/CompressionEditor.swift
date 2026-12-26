@@ -1,4 +1,5 @@
 import AVKit
+import Photos
 import SwiftUI
 
 struct CompressionEditor: View {
@@ -45,6 +46,15 @@ struct CompressionEditor: View {
                         }
                         .buttonStyle(PhotoActionStyle())
                         .disabled(output.savings <= 0 || isMarked)
+                        if
+                            recipe.preset == .target,
+                            output.savings > 0
+                        {
+                            ShareLink(item: output.file) {
+                                Label("Share copy", systemImage: "square.and.arrow.up")
+                            }
+                            .photoControlStyle()
+                        }
                     } else {
                         Button("Preview compression", systemImage: "wand.and.stars") {
                             job.start(item: item, recipe: recipe)
@@ -63,6 +73,7 @@ struct CompressionEditor: View {
             .padding(.vertical, 14)
             .multilineTextAlignment(.center)
         }
+        .scrollIndicators(.hidden)
         .disabled(job.isSaving)
         .overlay {
             if job.isSaving {
@@ -163,7 +174,7 @@ struct CompressionEditor: View {
                     Image(systemName: "chevron.up.chevron.down")
                 }
                 .font(.headline)
-                .foregroundStyle(.white)
+                .foregroundStyle(.primary)
                 .contentShape(.rect)
             }
 
@@ -182,11 +193,32 @@ struct CompressionEditor: View {
                     .tint(theme.light)
                 }
             }
-            Text(item.isVideo
-                 ? String(localized: "MP4 · Up to \(recipe.resolution.rawValue.formatted(.number.grouping(.never)))p")
-                 : String(localized: "JPEG · \(recipe.quality.formatted(.percent)) · Up to \(recipe.edgeMaximum.formatted(.number.grouping(.never))) px"))
-                .font(.subheadline)
-                .foregroundStyle(theme.light)
+            if recipe.preset == .target {
+                CompressionLimitPicker(megabytes: $recipe.megabytes, accent: theme.color)
+                if
+                    job.output == nil,
+                    let limit = recipe.byteLimit
+                {
+                    let budget = Double(min(limit, item.bytes ?? limit))
+                    if item.isVideo {
+                        let rate = budget * 8 / max(1, item.asset.duration)
+                        Text(rate < 700_000 ? "Low video quality likely at this size." : "Automatic video quality")
+                            .font(.footnote.bold())
+                            .foregroundStyle(rate < 700_000 ? Color.orange : theme.light)
+                    } else {
+                        let area = Double(item.asset.pixelWidth) * Double(item.asset.pixelHeight)
+                        Text(budget < area * 0.12 ? "Resolution may decrease at this size." : "Automatic JPEG quality")
+                            .font(.footnote.bold())
+                            .foregroundStyle(budget < area * 0.12 ? Color.orange : theme.light)
+                    }
+                }
+            } else {
+                Text(item.isVideo
+                     ? String(localized: "MP4 · Up to \(recipe.resolution.rawValue.formatted(.number.grouping(.never)))p")
+                     : String(localized: "JPEG · \(recipe.quality.formatted(.percent)) · Up to \(recipe.edgeMaximum.formatted(.number.grouping(.never))) px"))
+                    .font(.subheadline)
+                    .foregroundStyle(theme.light)
+            }
         }
         .padding(18)
         .photoGlass(in: .rect(cornerRadius: 22))

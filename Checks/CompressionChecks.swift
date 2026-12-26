@@ -14,19 +14,28 @@ struct CompressionChecks {
 
     static func main() async throws {
         checkEligibility()
+        precondition(CompressionRecipe(preset: .balanced).byteLimit == nil)
+        precondition(CompressionRecipe(preset: .target, megabytes: 0).byteLimit == nil)
+        precondition(CompressionRecipe(preset: .target, megabytes: Int.max).byteLimit == nil)
+        precondition(CompressionRecipe(preset: .target, megabytes: 25).byteLimit == 25_000_000)
         let input = CommandLine.arguments
         let photo = try Data(contentsOf: URL(filePath: input[1]))
         let video = URL(filePath: input[2])
         let size = try video.resourceValues(forKeys: [.fileSizeKey]).fileSize!
         let original = AVURLAsset(url: video)
         for preset in CompressionRecipe.Preset.allCases {
-            let recipe = CompressionRecipe(preset: preset, qualityCustom: 0.6, resolutionCustom: .medium)
+            let recipe = CompressionRecipe(preset: preset, qualityCustom: 0.6, resolutionCustom: .medium, megabytes: 1)
             let image = try CompressionEncoder.photo(data: photo, recipe: recipe)
             let movie = try await CompressionEncoder.video(
                 asset: original, bytesOriginal: Int64(size), recipe: recipe, progressAction: { _ in }
             )
             for result in [image, movie] {
                 precondition(result.bytesCompressed > 0)
+                if preset == .target {
+                    let size = try result.file.resourceValues(forKeys: [.fileSizeKey]).fileSize
+                    precondition(size == Int(result.bytesCompressed))
+                    precondition(result.bytesCompressed <= 1_000_000 && result.savings > 0)
+                }
                 precondition(result.frameOriginal.width > 0 && result.frameCompressed.height > 0)
                 print("\(preset.rawValue) \(result.file.pathExtension) \(result.bytesOriginal) -> \(result.bytesCompressed)")
                 result.discard()

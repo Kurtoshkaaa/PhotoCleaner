@@ -19,6 +19,8 @@ struct PhotoPreview: View {
     @State private var isSavingStill = false
     @State private var isShowingDetails = false
     @State private var isReadingText = false
+    @State private var isFindingMatches = false
+    @State private var isSharingSafely = false
     @State private var shouldReviewText = false
     @State private var zoom: CGFloat = 1
     @State private var offset = CGSize.zero
@@ -62,14 +64,23 @@ struct PhotoPreview: View {
              */
 
             if !isInspecting {
-                if photo.isLive {
-                    Button("Save still", systemImage: "livephoto") { isSavingStill = true }.photoControlStyle()
-                } else if !photo.isVideo {
-                    Button(photo.isScreenshot ? "Screenshot assistant" : "Text & codes", systemImage: "text.viewfinder") {
-                        isReadingText = true
+                if !photo.isVideo {
+                    HStack(spacing: 12) {
+                        Button("Find similar", systemImage: "photo.stack") { isFindingMatches = true }
+                            .accessibilityIdentifier("photo-similar")
+                        if photo.isLive {
+                            Button("Save still", systemImage: "livephoto") { isSavingStill = true }
+                        }
+                        Button(photo.isScreenshot ? "Screenshot assistant" : "Text & codes", systemImage: "text.viewfinder") {
+                            isReadingText = true
+                        }
+                        .accessibilityIdentifier("photo-assistant")
+                        Button("Safe share", systemImage: "lock.shield") { isSharingSafely = true }
+                            .accessibilityIdentifier("photo-share-safe")
                     }
-                    .accessibilityIdentifier("photo-assistant")
+                    .labelStyle(.iconOnly)
                     .photoControlStyle()
+                    .buttonBorderShape(.circle)
                     .controlSize(.large)
                     .disabled(!isReady)
                 }
@@ -98,6 +109,8 @@ struct PhotoPreview: View {
                 dismiss()
             }
         }
+        .sheet(isPresented: $isFindingMatches) { VisualSearchView(photo: photo) }
+        .sheet(isPresented: $isSharingSafely) { SafeShareView(photo: photo) }
         .sheet(isPresented: $isSavingStill) { LiveStillView(item: photo) }
         .sheet(isPresented: $isReadingText, onDismiss: finishAssistant) {
             ScreenshotAssistant(item: photo) { shouldReviewText = true }
